@@ -49,10 +49,12 @@ impl Firmware {
         Self { base }
     }
 
-    /// Find the stock app among the loaded images.
+    /// Find a candidate for the stock app among the loaded images.
     ///
     /// The app is the only executable without a name whose text segment covers
-    /// the probe offset inside the tested firmware; a library never does.
+    /// the probe offset inside the tested firmware; a library never does. This
+    /// is load geometry, not authentication: call [`Self::is_verified`] (the
+    /// loader does) before trusting the handle for patches or calls.
     #[must_use]
     pub fn find() -> Option<Self> {
         platform::find_base().map(|base| {
@@ -66,6 +68,15 @@ impl Firmware {
     #[must_use]
     pub const fn base(self) -> usize {
         self.base
+    }
+
+    /// Whether this image passes the active profile's fingerprint check.
+    ///
+    /// [`Self::find`] only finds a candidate by load geometry; this is the
+    /// authentication that proves the image is the tested firmware.
+    #[must_use]
+    pub fn is_verified(self) -> bool {
+        crate::loader::firmware_ok(self.base)
     }
 
     /// Absolute address of `offset` in the image.
@@ -480,7 +491,9 @@ pub unsafe fn mapped(address: *const u8) -> bool {
             .collect()
     });
     if ranges.is_empty() {
-        return true;
+        // Without the map there is no way to prove the address is mapped; a
+        // patch must refuse rather than write into an unknown page.
+        return false;
     }
     let address = address as usize;
     ranges

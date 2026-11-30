@@ -116,8 +116,10 @@ Before adding an `unsafe` block, answer all three questions in a comment:
 let activated = unsafe { pads::set_layer_active(surface, pad, true) };
 ```
 
-Prefer the validated handles where they exist: `Firmware::find()`, `Selection`
-itself, `sample::Memory`, `wav::Info`, `slice::Slices`, and `render::RenderJob`.
+Prefer the validated handles where they exist: `Firmware::find()` (a load
+candidate; `Firmware::is_verified()` or the loader's fingerprint check is what
+authenticates it), `Selection` itself, `sample::Memory`, `wav::Info`,
+`slice::Slices`, and `render::RenderJob`.
 `selection::current` is the unsafe constructor that builds a `Selection`; pass it
 the screen the paint hook recorded. Do not reconstruct handles from bare integers
 unless the integer came from the same callback's app object.

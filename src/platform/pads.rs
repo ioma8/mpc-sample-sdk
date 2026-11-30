@@ -441,16 +441,15 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "fw-1-3")]
+    const EXPECTED_PAD_TABLE: usize = 0x2808;
+    #[cfg(feature = "fw-1-4")]
+    const EXPECTED_PAD_TABLE: usize = 0x28b0;
+
     #[test]
     fn the_offsets_are_the_documented_ones() {
-        assert_eq!(
-            PAD_STATES,
-            if cfg!(feature = "fw-1-4") {
-                0x28b0
-            } else {
-                0x2808
-            }
-        );
+        // Literal per profile, so a copied table cannot satisfy the test.
+        assert_eq!(PAD_STATES, EXPECTED_PAD_TABLE);
         assert_eq!(MAX_PADS, 128);
     }
 

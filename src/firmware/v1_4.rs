@@ -126,6 +126,17 @@ pub(crate) const GUARDS: [Entry; 20] = [
     probe(0x02c7_46f0, BTI_C),
 ];
 
+/// The shared paint of the native screens (vtable slot 27).
+///
+/// The SDK writes slot 27 of the Sample page and Save Project vtables, and the
+/// text editor slot 28 is called directly. These anchors are the functions the
+/// tested build stores there: a wrong data offset cannot pass them.
+pub(crate) const PAINT: Entry = probe(0x0117_49e0, BTI_C);
+/// The native text editor's key handler (vtable slot 28).
+pub(crate) const TEXT_EDITOR_KEY: Entry = probe(0x0125_6880, PACIASP);
+/// The vtable slot targets checked before the SDK patches or calls through them.
+pub(crate) const ANCHORS: [Entry; 2] = [PAINT, TEXT_EDITOR_KEY];
+
 /// The 23 hook sites, in install order.
 pub(crate) const HOOKS: [Entry; 23] = [
     SIXTEEN_CTOR,

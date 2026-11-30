@@ -10,8 +10,10 @@ any other image instead of patching the wrong offsets.
 | `fw-1-4` | MPC Sample 1.4.0.8 (`d87ac8c12e9`) |
 
 Both tables use the same names, so a mod selects the firmware once, in its
-manifest, and never branches in code. Until the port is released, use the Git
-revision; for example, for 1.4:
+manifest, and normally never branches in code. A few operations are
+profile-specific capabilities (`Selection` gains `trim_control` on 1.4 and
+`set_trim_bounds` on 1.3); the table is still the only place addresses live.
+Until the port is released, use the Git revision; for example, for 1.4:
 
 ```toml
 mpc-sample-sdk = { git = "https://github.com/ioma8/mpc-sample-sdk.git", rev = "5bd56a7", default-features = false, features = ["fw-1-4"] }
@@ -64,7 +66,7 @@ if base == 0 {
 ```
 
 `loader::find_main()` returns the load address, or zero. `firmware_ok(base)`
-checks all 63 fingerprint words of the selected profile. Every hook, guard and called function is in one
+checks all 65 fingerprint words of the selected profile. Every hook, guard and called function is in one
 table (`src/firmware.rs`); the table also carries the four vtables the SDK
 identifies at run time (Sample page, Save Project name screen, text editor and
 the lighting sender). A vtable has no instruction word to compare, so it is

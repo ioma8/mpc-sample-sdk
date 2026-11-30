@@ -72,8 +72,8 @@
 //!
 //! # Target and compatibility
 //!
-//! This SDK targets the MPC Sample's **1.3.0.12 firmware** and its
-//! **`AArch64` Linux** process. A mod is built as a Rust `cdylib` and loaded into the stock
+//! This SDK targets the MPC Sample's **1.3.0.12** and **1.4.0.8 firmware**
+//! and its **`AArch64` Linux** process. A mod is built as a Rust `cdylib` and loaded into the stock
 //! application with `LD_PRELOAD`; this is not a general-purpose desktop audio
 //! library. The SDK repository's [build and install guide] covers cross-building
 //! and packaging an SD-card `autorun` directory. The [hands-on guide] walks
@@ -84,7 +84,7 @@
 //! crate-type = ["cdylib"]
 //!
 //! [dependencies]
-//! mpc-sample-sdk = "0.7"
+//! mpc-sample-sdk = "0.9"
 //! ```
 //!
 //! [safety migration guide]: https://github.com/ioma8/mpc-sample-sdk/blob/main/docs/24-safety-migration.md
@@ -111,4 +111,7 @@ pub use event::{
     PadEvent, PadResponse, PaintEvent, SurfaceEvent, erase, shift,
 };
 pub use loader::{InstallError, install};
-pub use sites::{project_save_screen_vtable, replace_native_text_editor, text_editor_vtable};
+pub use sites::{
+    paint_ready, project_save_screen_vtable, replace_native_text_editor, save_paint_ready,
+    text_editor_vtable,
+};

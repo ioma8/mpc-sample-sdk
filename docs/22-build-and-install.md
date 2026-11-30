@@ -15,7 +15,7 @@ Add the released SDK to the mod's `Cargo.toml` from crates.io:
 
 ```toml
 [dependencies]
-mpc-sample-sdk = "0.8"
+mpc-sample-sdk = "0.9"
 ```
 
 Use a Git dependency only when building against an unreleased SDK change.
@@ -89,12 +89,17 @@ for example:
 The package is `build/my-mod.zip` with this layout:
 
 ```text
+autorun.sh          firmware 1.4 runs this top-level script
 autorun/
   autorun.json
-  autorun.sh
+  autorun.sh        firmware 1.3 runs this one directly
   autorun.check
   my-mod.so
 ```
+
+Firmware 1.4 executes `autorun.sh` at the top of the card (after asking, with
+Developer Mode on); that wrapper execs `autorun/autorun.sh`, which is what
+1.3 runs by itself. Ship both.
 
 ## Install
 
@@ -110,10 +115,14 @@ mod is unloaded by `lab.py preload --off` or a VM restart.
 ### MPC Sample over SD
 
 1. Unzip `build/my-mod.zip`.
-2. Copy the **`autorun` folder itself** to the **top level** of the SD card —
-   the card should contain `autorun/autorun.sh`, not
-   `autorun/my-mod/autorun.sh`.
-3. Insert the card and power on.
+2. Copy the **`autorun` folder** and the top-level **`autorun.sh`** to the
+   **top level** of the SD card — the card should contain `autorun.sh` and
+   `autorun/autorun.sh`, not `autorun/my-mod/autorun.sh`.
+3. Insert the card and power on. On 1.4 the stock app asks whether to run the
+   card's autorun script; answer Yes once. The script starts the mod and
+   restores the card for the next boot; if the power is cut while it runs, the
+   card may be left with only `.autorun.sh.off` — rename that back to
+   `autorun.sh` to recover.
 4. The generated `autorun.sh` checks the app's first 4 KiB, copies the `.so` to
    `/run`, installs an `ac50.service` drop-in with `LD_PRELOAD`, and restarts
    the app.

@@ -9,6 +9,13 @@ import pathlib
 import re
 import sys
 
+if len(sys.argv) >= 3 and sys.argv[1] == "--recheck":
+    target = pathlib.Path(sys.argv[2])
+    blob = (target / "autorun.json").read_bytes() + (target / "autorun.sh").read_bytes()
+    blob += b"f7bed1c9-7e90-4731-9194-c996666b4331"
+    (target / "autorun.check").write_text(hashlib.sha256(blob).hexdigest())
+    raise SystemExit(0)
+
 root = pathlib.Path(sys.argv[1])
 name, display, firmware, *environ = sys.argv[2:]
 lines = [
@@ -17,8 +24,13 @@ lines = [
     'DIR="$(cd "$(dirname "$0")" && pwd)"',
     'STOCK="/usr/bin/MPC Sample"',
     f'FW="{firmware}"',
-    '[ "$(dd if="$STOCK" bs=4096 count=1 2>/dev/null | sha256sum | cut -d" " -f1)" = "$FW" ] || exit 0',
-    f'cp "$DIR/{name}.so" /run/{name}.so || exit 0',
+    'fail() {',
+    '    echo "mpc-sample-sdk: $*" >&2',
+    '    echo "$*" > /run/mpc-sample-sdk-autorun-error 2>/dev/null',
+    '    exit 0',
+    '}',
+    '[ "$(dd if="$STOCK" bs=4096 count=1 2>/dev/null | sha256sum | cut -d" " -f1)" = "$FW" ] || fail "firmware mismatch"',
+    f'cp "$DIR/{name}.so" /run/{name}.so || fail "cannot stage {name}.so"',
     f'chmod 755 /run/{name}.so',
     'mkdir -p /run/systemd/system/ac50.service.d',
     f'printf \'[Service]\\nEnvironment=LD_PRELOAD=/run/{name}.so\\n\' > /run/systemd/system/ac50.service.d/{name}.conf',
@@ -34,6 +46,9 @@ lines = [
     f'MARK="/run/{name}-sd-started"',
     'if [ -e "$MARK" ]; then exit 0; fi',
     ': > "$MARK"',
+    '# Restore the card on any normal end (the restore below normally does it).',
+    'restore() { [ -f "$HIDDEN" ] && mv "$HIDDEN" "$TOP" 2>/dev/null; }',
+    'trap restore EXIT INT TERM',
     '# A previous run may have been interrupted before it restored the script.',
     'if [ -f "$HIDDEN" ] && [ ! -f "$TOP" ]; then mv "$HIDDEN" "$TOP"; fi',
 ]
@@ -55,9 +70,9 @@ lines.extend([
     'if [ -f "$HIDDEN" ]; then',
     '    # The restarted app checks the card before its audio runs; once the audio',
     '    # is running the check is over and the script can go back for the next boot.',
-    '    sleep 3',
+    '    sleep 2',
     '    i=0',
-    '    while [ "$i" -lt 60 ]; do',
+    '    while [ "$i" -lt 10 ]; do',
     '        grep -q RUNNING /proc/asound/Loopback/pcm0p/sub0/status 2>/dev/null && break',
     '        sleep 1',
     '        i=$((i + 1))',

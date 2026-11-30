@@ -186,7 +186,12 @@ macro_rules! export_mod {
                     slot.get_or_insert_with(<$ty>::default)
                 };
                 // SAFETY: as above; the module lives for the process.
-                let _ = unsafe { $crate::install(module) };
+                if let Err(error) = unsafe { $crate::install(module) } {
+                    // The app's stderr goes to the journal; a wrong firmware or
+                    // a missing hook is otherwise indistinguishable from an
+                    // inert mod.
+                    eprintln!("mpc-sample-sdk: mod not installed: {error}");
+                }
             }
             start
         };

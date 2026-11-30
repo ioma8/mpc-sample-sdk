@@ -1,7 +1,7 @@
 # SDK ↔ firmware validation — MPC Sample 1.4.0.8
 
 The SDK now carries two firmware profiles. The **1.4.0.8 address table is
-complete and verified** (63/63 words, every site on a function entry, every
+complete and verified** (65/65 words, every site on a function entry, every
 vtable by its destructor pair), and the **object-layout changes measured below
 are applied** behind the same `fw-1-4` feature.
 
@@ -70,12 +70,12 @@ Verification:
 
 ```
 $ python3 scripts/check-firmware-table.py "/tmp/fw14/.../MPC Sample"
-ok: firmware 1.4 (63 entries match)
-firmware 1.3: MISMATCH hook 0x1545a50: ... (63 of 63 differ)
+ok: firmware 1.4 (69 entries match)
+firmware 1.3: MISMATCH hook 0x1545a50: ... (69 of 69 differ)
 
 $ python3 scripts/check-firmware-table.py "/tmp/mpc-fw/.../MPC Sample"
-ok: firmware 1.3 (63 entries match)
-firmware 1.4: MISMATCH hook 0x1c01a20: ... (59 of 63 differ)
+ok: firmware 1.3 (69 entries match)
+firmware 1.4: MISMATCH hook 0x1c01a20: ... (65 of 69 differ)
 ```
 
 Negative control: a one-word edit to a copy fails the exact profile with exit 1.

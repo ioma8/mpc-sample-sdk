@@ -221,7 +221,7 @@ if [ "$pack" = 1 ]; then
     # Firmware 1.4 runs the card's top-level autorun.sh (it asks first, with
     # Developer Mode on); firmware 1.3 runs autorun/autorun.sh by itself, so the
     # wrapper is harmless there and makes one zip work on both.
-    printf '%s\n' '#!/bin/sh' 'SAMPLE_BASE_ASKED=1 exec /bin/sh "$(dirname -- "$0")/autorun/autorun.sh"' \
+    printf '%s\n' '#!/bin/sh' 'exec /bin/sh "$(dirname -- "$0")/autorun/autorun.sh"' \
         > "$stage/autorun.sh"
     chmod 755 "$stage/autorun.sh"
     rm -f "$output_dir/$name.zip"

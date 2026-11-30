@@ -6,8 +6,10 @@
 //! * `fw-1-3` — MPC Sample 1.3.0.12 (`40e46ca7991`), the default.
 //! * `fw-1-4` — MPC Sample 1.4.0.8 (`d87ac8c12e9`).
 //!
-//! Both tables use the same names, so the rest of the crate never branches on
-//! the firmware. Enable exactly one profile; enabling both or neither is a
+//! Both tables use the same names, so modules refer to constants instead of
+//! addresses. A few operations are profile-specific capabilities gated by
+//! `cfg` (see `platform::selection`); the table is still the only place
+//! addresses live. Enable exactly one profile; enabling both or neither is a
 //! compile error.
 //!
 //! Each entry names one place in the stock app: a hook the SDK patches, a
@@ -99,13 +101,55 @@ pub(crate) fn fingerprints() -> impl Iterator<Item = (usize, u32)> {
     HOOKS
         .iter()
         .chain(GUARDS.iter())
+        .chain(ANCHORS.iter())
         .chain(CALLS.iter())
         .filter_map(|entry| entry.word.map(|word| (entry.offset, word)))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{CALLS, CC, GUARDS, HOOKS, Purpose, fingerprints};
+    use super::{ANCHORS, CALLS, CC, GUARDS, HOOKS, Purpose, fingerprints};
+
+    /// Sites measured on the shipped images, written as literals so a copy of
+    /// one profile's table into the other fails the test.
+    #[cfg(feature = "fw-1-3")]
+    const GOLDEN: &[(usize, u32)] = &[
+        (0x01e2_7360, 0xd503_233f), // NOTE_ON
+        (0x0159_f230, 0x3940_2003), // CC, mid-function
+        (0x0165_80d0, 0xd503_233f), // EXTRACT_HANDLER
+        (0x0286_dd00, 0xd503_233f), // EXTRACT_FREE_PAD
+        (0x010e_2e10, 0xd503_245f), // shared paint, vtable slot 27
+        (0x011c_48d0, 0xd503_233f), // text editor key, vtable slot 28
+    ];
+    /// Sites measured on the shipped images, written as literals so a copy of
+    /// one profile's table into the other fails the test.
+    #[cfg(feature = "fw-1-4")]
+    const GOLDEN: &[(usize, u32)] = &[
+        (0x0248_d4d0, 0xd503_233f), // NOTE_ON
+        (0x01c3_4360, 0x3940_2003), // CC, mid-function
+        (0x01cc_adb0, 0xd503_233f), // EXTRACT_HANDLER
+        (0x02d7_cbe0, 0xd503_233f), // EXTRACT_FREE_PAD
+        (0x0117_49e0, 0xd503_245f), // shared paint, vtable slot 27
+        (0x0125_6880, 0xd503_233f), // text editor key, vtable slot 28
+    ];
+
+    #[test]
+    fn the_table_contains_the_measured_sites() {
+        let printed: Vec<(usize, u32)> = fingerprints().collect();
+        for site in GOLDEN {
+            assert!(
+                printed.contains(site),
+                "missing {:#x} word {:#010x}",
+                site.0,
+                site.1
+            );
+        }
+        assert_eq!(
+            printed.len(),
+            65,
+            "23 hooks + 20 guards + 2 anchors + 20 calls"
+        );
+    }
 
     #[test]
     fn every_hook_is_fingerprinted_and_marked_as_a_hook() {
@@ -148,12 +192,13 @@ mod tests {
         let data = HOOKS
             .iter()
             .chain(GUARDS.iter())
+            .chain(ANCHORS.iter())
             .chain(CALLS.iter())
             .filter(|entry| entry.word.is_none())
             .count();
         assert_eq!(data, 4, "only the four vtables are data entries");
-        // Every hook, guard and call with code, checked by `firmware_ok`.
-        let code_entries = HOOKS.len() + GUARDS.len() + CALLS.len() - data;
+        // Every hook, guard, anchor and call with code, checked by `firmware_ok`.
+        let code_entries = HOOKS.len() + GUARDS.len() + ANCHORS.len() + CALLS.len() - data;
         assert_eq!(fingerprints().count(), code_entries);
         assert!(fingerprints().any(|(offset, word)| offset == CC.offset && word == 0x3940_2003));
     }
