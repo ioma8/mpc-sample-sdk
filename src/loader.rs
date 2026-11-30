@@ -22,6 +22,17 @@ pub enum InstallError {
     NoHooks,
 }
 
+/// Report an install failure unless it is the expected "not the app" case.
+///
+/// A preload is inherited by the launcher shell that execs the stock app, so
+/// the SDK is initialized there too; [`InstallError::NotFound`] is normal for
+/// that helper process and is not a mod failure.
+pub fn note_install_error(error: InstallError) {
+    if !matches!(error, InstallError::NotFound) {
+        eprintln!("mpc-sample-sdk: mod not installed: {error}");
+    }
+}
+
 impl fmt::Display for InstallError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -189,8 +200,9 @@ macro_rules! export_mod {
                 if let Err(error) = unsafe { $crate::install(module) } {
                     // The app's stderr goes to the journal; a wrong firmware or
                     // a missing hook is otherwise indistinguishable from an
-                    // inert mod.
-                    eprintln!("mpc-sample-sdk: mod not installed: {error}");
+                    // inert mod. The launcher's inherited preload is expected
+                    // to find no app and is not reported.
+                    $crate::loader::note_install_error(error);
                 }
             }
             start
