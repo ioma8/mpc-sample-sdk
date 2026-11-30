@@ -218,8 +218,14 @@ if [ "$pack" = 1 ]; then
     # Env values were validated above and are safe to pass as separate args.
     # shellcheck disable=SC2086
     uv run --script "$sdk_dir/tools/package_autorun.py" "$stage/autorun" "$name" "$display" "$firmware" $envs
+    # Firmware 1.4 runs the card's top-level autorun.sh (it asks first, with
+    # Developer Mode on); firmware 1.3 runs autorun/autorun.sh by itself, so the
+    # wrapper is harmless there and makes one zip work on both.
+    printf '%s\n' '#!/bin/sh' 'SAMPLE_BASE_ASKED=1 exec /bin/sh "$(dirname -- "$0")/autorun/autorun.sh"' \
+        > "$stage/autorun.sh"
+    chmod 755 "$stage/autorun.sh"
     rm -f "$output_dir/$name.zip"
-    (cd "$stage" && zip -qr "$output_dir/$name.zip" autorun)
+    (cd "$stage" && zip -qr "$output_dir/$name.zip" autorun.sh autorun)
     echo "built $output_dir/$name.zip"
 fi
 

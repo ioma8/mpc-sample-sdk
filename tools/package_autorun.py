@@ -22,6 +22,20 @@ lines = [
     f'chmod 755 /run/{name}.so',
     'mkdir -p /run/systemd/system/ac50.service.d',
     f'printf \'[Service]\\nEnvironment=LD_PRELOAD=/run/{name}.so\\n\' > /run/systemd/system/ac50.service.d/{name}.conf',
+    '# Firmware 1.4 asks about the card top-level autorun.sh each time the stock',
+    '# app starts. The restart below starts the app again, so hide the top-level',
+    '# script while it starts and put it back for the next boot.',
+    'CARD="$(dirname "$DIR")"',
+    'TOP="$CARD/autorun.sh"',
+    'HIDDEN="$CARD/.autorun.sh.off"',
+    '# sample-base\'s sd-boot guard: the stock app can run the card autorun more',
+    '# than once in one boot (it does after the restart below). One stage per boot',
+    '# is enough, and a later run must not restart the app again.',
+    f'MARK="/run/{name}-sd-started"',
+    'if [ -e "$MARK" ]; then exit 0; fi',
+    ': > "$MARK"',
+    '# A previous run may have been interrupted before it restored the script.',
+    'if [ -f "$HIDDEN" ] && [ ! -f "$TOP" ]; then mv "$HIDDEN" "$TOP"; fi',
 ]
 for item in environ:
     if "=" not in item:
@@ -34,7 +48,24 @@ for item in environ:
     lines.append(
         f'printf \'Environment={key}={value}\\n\' >> /run/systemd/system/ac50.service.d/{name}.conf'
     )
-lines.extend(["systemctl daemon-reload", "systemctl restart ac50"])
+lines.extend([
+    'if [ -f "$TOP" ]; then mv "$TOP" "$HIDDEN" 2>/dev/null || true; fi',
+    "systemctl daemon-reload",
+    "systemctl restart ac50",
+    'if [ -f "$HIDDEN" ]; then',
+    '    # The restarted app checks the card before its audio runs; once the audio',
+    '    # is running the check is over and the script can go back for the next boot.',
+    '    sleep 3',
+    '    i=0',
+    '    while [ "$i" -lt 60 ]; do',
+    '        grep -q RUNNING /proc/asound/Loopback/pcm0p/sub0/status 2>/dev/null && break',
+    '        sleep 1',
+    '        i=$((i + 1))',
+    '    done',
+    '    sleep 2',
+    '    mv "$HIDDEN" "$TOP"',
+    'fi',
+])
 (root / "autorun.sh").write_text("\n".join(lines) + "\n")
 (root / "autorun.sh").chmod(0o755)
 (root / "autorun.json").write_text(
