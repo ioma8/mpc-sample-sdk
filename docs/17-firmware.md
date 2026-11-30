@@ -16,7 +16,7 @@ profile-specific capabilities (`Selection` gains `trim_control` on 1.4 and
 Until the port is released, use the Git revision; for example, for 1.4:
 
 ```toml
-mpc-sample-sdk = { git = "https://github.com/ioma8/mpc-sample-sdk.git", rev = "5bd56a7", default-features = false, features = ["fw-1-4"] }
+mpc-sample-sdk = { git = "https://github.com/ioma8/mpc-sample-sdk.git", rev = "10c28cc", default-features = false, features = ["fw-1-4"] }
 ```
 
 ## The normal path

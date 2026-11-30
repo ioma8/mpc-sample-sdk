@@ -68,14 +68,14 @@ For **MPC Sample 1.3.0.12**, use the default `fw-1-3` feature:
 
 ```toml
 [dependencies]
-mpc-sample-sdk = { git = "https://github.com/ioma8/mpc-sample-sdk.git", rev = "5bd56a7" }
+mpc-sample-sdk = { git = "https://github.com/ioma8/mpc-sample-sdk.git", rev = "10c28cc" }
 ```
 
 For **MPC Sample 1.4.0.8**, disable the default feature and select `fw-1-4`:
 
 ```toml
 [dependencies]
-mpc-sample-sdk = { git = "https://github.com/ioma8/mpc-sample-sdk.git", rev = "5bd56a7", default-features = false, features = ["fw-1-4"] }
+mpc-sample-sdk = { git = "https://github.com/ioma8/mpc-sample-sdk.git", rev = "10c28cc", default-features = false, features = ["fw-1-4"] }
 ```
 
 To switch versions, change the dependency declaration and rebuild the mod.
