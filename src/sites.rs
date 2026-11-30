@@ -733,6 +733,21 @@ unsafe extern "C" fn str_assign(dest: usize, text: *const u8) {
     }
 }
 
+/// Address of the loaded app's native Project Save name screen vtable.
+///
+/// The vtable moves between firmware builds. A mod that recognises the dialog
+/// by its vptr must compare against this, not a hardcoded address.
+#[must_use]
+pub fn project_save_screen_vtable() -> usize {
+    image::base() + crate::firmware::PROJECT_SAVE_SCREEN_VTABLE.offset
+}
+
+/// Address of the loaded app's native multi-line text editor vtable.
+#[must_use]
+pub fn text_editor_vtable() -> usize {
+    image::base() + crate::firmware::TEXT_EDITOR_VTABLE.offset
+}
+
 /// Replace text in a live MPC `ui::TextEditor` using its native key handler.
 ///
 /// # Safety

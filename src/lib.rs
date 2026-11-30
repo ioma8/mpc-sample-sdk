@@ -111,4 +111,4 @@ pub use event::{
     PadEvent, PadResponse, PaintEvent, SurfaceEvent, erase, shift,
 };
 pub use loader::{InstallError, install};
-pub use sites::replace_native_text_editor;
+pub use sites::{project_save_screen_vtable, replace_native_text_editor, text_editor_vtable};
