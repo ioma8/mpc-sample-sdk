@@ -120,9 +120,10 @@ mod is unloaded by `lab.py preload --off` or a VM restart.
    `autorun/autorun.sh`, not `autorun/my-mod/autorun.sh`.
 3. Insert the card and power on. On 1.4 the stock app asks whether to run the
    card's autorun script; answer Yes once. The script starts the mod and
-   restores the card for the next boot; if the power is cut while it runs, the
-   card may be left with only `.autorun.sh.off` — rename that back to
-   `autorun.sh` to recover.
+   restores the card for the next boot. It also persists a recovery drop-in:
+   if the power is cut while the script runs, the next boot restores the card
+   before the app checks it. The manual rename of `.autorun.sh.off` back to
+   `autorun.sh` is only needed if the eMMC was wiped.
 4. The generated `autorun.sh` checks the app's first 4 KiB, copies the `.so` to
    `/run`, installs an `ac50.service` drop-in with `LD_PRELOAD`, and restarts
    the app.

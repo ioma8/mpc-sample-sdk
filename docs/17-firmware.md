@@ -11,8 +11,9 @@ any other image instead of patching the wrong offsets.
 
 Both tables use the same names, so a mod selects the firmware once, in its
 manifest, and normally never branches in code. A few operations are
-profile-specific capabilities (`Selection` gains `trim_control` on 1.4 and
-`set_trim_bounds` on 1.3); the table is still the only place addresses live.
+profile-specific capabilities (`Selection::set_trim_bounds` writes the page
+model on 1.3 and the native control surface on 1.4); the table is still the
+only place addresses live.
 Until the port is released, use the Git revision; for example, for 1.4:
 
 ```toml

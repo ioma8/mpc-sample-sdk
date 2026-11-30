@@ -8,8 +8,8 @@
 //!
 //! Both tables use the same names, so modules refer to constants instead of
 //! addresses. A few operations are profile-specific capabilities gated by
-//! `cfg` (see `platform::selection`); the table is still the only place
-//! addresses live. Enable exactly one profile; enabling both or neither is a
+//! (see `platform::selection`); the table is still the only place addresses
+//! live. Enable exactly one profile; enabling both or neither is a
 //! compile error.
 //!
 //! Each entry names one place in the stock app: a hook the SDK patches, a

@@ -26,6 +26,8 @@ ENTRY = re.compile(
     r"|data\((0x[0-9a-fA-F_]+)\)"
 )
 ARRAY = re.compile(r"const (HOOKS|CALLS|GUARDS|ANCHORS): \[Entry; (\d+)\]")
+ARRAY_BODY = re.compile(r"const (HOOKS|CALLS|GUARDS|ANCHORS): \[Entry; \d+\] = \[(.*?)\];", re.S)
+CONST = re.compile(r"const (\w+): Entry = (hook|call|data|probe)\(")
 SLOT = re.compile(
     r"const (SAMPLE_PAGE_VTABLE|PROJECT_SAVE_SCREEN_VTABLE|TEXT_EDITOR_VTABLE|PAINT|TEXT_EDITOR_KEY)"
     r": Entry = (?:data|probe)\((0x[0-9a-fA-F_]+)\)"
@@ -124,16 +126,40 @@ def check(binary: bytes, table: Path):
     return entries_, bad
 
 
+def table_names(source: Path):
+    text = source.read_text()
+    consts = {(kind, name) for name, kind in CONST.findall(text)}
+    arrays = {}
+    for name, body in ARRAY_BODY.findall(text):
+        body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
+        body = re.sub(r"//[^\n]*", "", body)
+        arrays[name] = [item.strip() for item in body.split(",") if item.strip()]
+    return consts, arrays
+
+
 def self_test(root: Path) -> int:
     failed = False
+    tables = {}
     for fw in sorted(PROFILES):
-        errors = counts(root / PROFILES[fw])
+        table = root / PROFILES[fw]
+        errors = counts(table)
         if errors:
             failed = True
             for error in errors:
                 print(error)
         else:
             print(f"ok: firmware {fw} table parses and its arrays agree")
+        tables[fw] = table_names(table)
+    # The values differ per profile, but the entry set and the array order must
+    # be identical, so an entry added to one table cannot be forgotten in the
+    # other.
+    first, second = sorted(tables)
+    consts_a, arrays_a = tables[first]
+    consts_b, arrays_b = tables[second]
+    if consts_a != consts_b:
+        failed = True
+        print(f"profiles disagree on entries: only {first}: {sorted(consts_a - consts_b)}; "
+              f"only {second}: {sorted(consts_b - consts_a)}")
     return 1 if failed else 0
 
 

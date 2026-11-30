@@ -96,7 +96,7 @@ impl Selection {
     /// The selection must be live on the UI thread.
     #[cfg(feature = "fw-1-4")]
     #[must_use]
-    pub unsafe fn trim_control(&self) -> Option<(usize, usize)> {
+    pub(crate) unsafe fn trim_control(&self) -> Option<(usize, usize)> {
         // SAFETY: the caller guarantees the page is live on its UI thread.
         if !unsafe { self.is_current() } {
             return None;
@@ -168,12 +168,12 @@ impl Selection {
         self.rate
     }
 
-    /// Set the selected sample's inclusive trim bounds in its live layer.
+    /// Set the selected sample's inclusive trim bounds.
     ///
-    /// This is for the case where the page has not yet sent a knob event, so
-    /// the SDK has no native control-surface context to call its setter with.
-    /// The Sample page model stores these three fields directly; the caller
-    /// should request a repaint after this succeeds.
+    /// On 1.3 this writes the page model's trim fields directly, for the case
+    /// where the page has not yet sent a knob event; on 1.4 it goes through the
+    /// native control surface, which also redraws the page. Either way the
+    /// caller should request a repaint after this succeeds.
     ///
     /// # Safety
     /// The page must remain live and this must run on its owning UI thread.
@@ -206,6 +206,37 @@ impl Selection {
                 && image::write(layers + TRIM_END_OFFSET, &last)
                 && image::write(layers + TRIM_START_MIRROR_OFFSET, &first)
         }
+    }
+
+    /// Set the selected sample's inclusive trim bounds through the native
+    /// control surface.
+    ///
+    /// 1.4 stores the trim bounds behind the page's control context rather than
+    /// in the page model, so this resolves the context and the selected pad
+    /// first. The caller should request a repaint after this succeeds.
+    ///
+    /// # Safety
+    /// The page must remain live and this must run on its owning UI thread.
+    #[cfg(feature = "fw-1-4")]
+    #[must_use]
+    pub unsafe fn set_trim_bounds(&self, first: u32, last: u32) -> bool {
+        if first > last || last >= self.frames || super::control::original().is_none() {
+            return false;
+        }
+        // SAFETY: `self` is the caller's live selection; this validates it and
+        // resolves the native control context.
+        let Some((control, surface)) = (unsafe { self.trim_control() }) else {
+            return false;
+        };
+        let Some(pad) = super::pads::pad_for_state(surface, self.state) else {
+            return false;
+        };
+        // SAFETY: the control context, surface and pad were validated against
+        // the live page; `set_trim` resets start before changing the end.
+        unsafe {
+            super::control::set_trim(control, surface, pad, first, last.saturating_add(1));
+        }
+        true
     }
 
     /// Whether this exact source is still the selected, visible Sample page.
