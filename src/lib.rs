@@ -115,7 +115,6 @@ pub use event::{
 pub use input::held::{erase, shift};
 pub use sites::replay::{replay_button, replay_button_live};
 pub use loader::{InstallError, install};
-pub use sites::{
-    paint_ready, project_save_screen_vtable, replace_native_text_editor, save_paint_ready,
-    text_editor_vtable,
-};
+pub use platform::page::project_save_screen_vtable;
+pub use platform::text::{replace_native_text_editor, text_editor_vtable};
+pub use sites::paint::{paint_ready, save_paint_ready};

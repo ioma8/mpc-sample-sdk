@@ -334,7 +334,7 @@ pub unsafe fn repaint_component(component: usize) {
         return;
     }
     let known = crate::platform::page::is_sample_page(component)
-        || image::read_pointer(component) == Some(crate::sites::project_save_screen_vtable());
+        || image::read_pointer(component) == Some(crate::platform::page::project_save_screen_vtable());
     if !known {
         return;
     }

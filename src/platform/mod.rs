@@ -21,6 +21,7 @@ pub(crate) mod seed;
 pub mod selection;
 pub mod slice;
 pub mod status;
+pub mod text;
 pub mod trim;
 pub mod wav;
 pub(crate) mod writer;

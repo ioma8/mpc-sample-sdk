@@ -85,6 +85,19 @@ fn chop_controller_enabled(screen: usize) -> bool {
         && flag[0] & 1 != 0
 }
 
+
+/// Address of the loaded app's native Project Save name screen vtable.
+///
+/// The vtable moves between firmware builds. A mod that recognises the dialog
+/// by its vptr must compare against this, not a hardcoded address.
+#[must_use]
+pub fn project_save_screen_vtable() -> usize {
+    match image::base() {
+        0 => 0,
+        base => base + crate::firmware::PROJECT_SAVE_SCREEN_VTABLE.offset,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{chop_mode, screen, set_screen, visible};
