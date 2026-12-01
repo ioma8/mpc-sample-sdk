@@ -7,7 +7,7 @@
 
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use crate::image::{self, TextBox};
+use crate::image;
 
 /// `setColour(uint32_t)`.
 const SET_COLOUR: usize = crate::firmware::SET_COLOUR.offset;
@@ -45,7 +45,8 @@ impl Graphics {
         self.handle
     }
 
-    /// Set the fill colour.
+    
+/// Set the fill colour.
     ///
     /// # Safety
     /// The graphics object must be live on the UI thread and the firmware initialized.
@@ -73,13 +74,92 @@ impl Graphics {
     }
 }
 
+/// A firmware function taking a graphics pointer and a colour.
+type VoidOfColour = unsafe extern "C" fn(usize, u32);
+/// A firmware function taking a pointer and four integers.
+type VoidOfFive = unsafe extern "C" fn(usize, i32, i32, i32, i32);
+/// A firmware function taking eight arguments: pointer, pointer, six numbers.
+type VoidOfEight = unsafe extern "C" fn(usize, usize, i32, i32, i32, i32, i32, i32, f32);
+/// A firmware function taking two pointers.
+type VoidOfTwo = unsafe extern "C" fn(usize, usize);
+
+/// The arguments of a text draw.
+#[derive(Clone, Copy)]
+#[repr(C)]
+struct TextBox {
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    flags: i32,
+    align: i32,
+    opacity: f32,
+}
+
+/// Call a firmware function taking a pointer and a colour.
+///
+/// # Safety
+/// `address` must be the entry point with this signature and `graphics` live.
+unsafe fn void_of_colour(address: usize, graphics: usize, colour: u32) {
+    // SAFETY: the caller names the address and signature.
+    let function: VoidOfColour = unsafe { core::mem::transmute(address) };
+    // SAFETY: see above.
+    unsafe { function(graphics, colour) };
+}
+
+/// Call a firmware function taking a pointer and four integers.
+///
+/// # Safety
+/// `address` must be the entry point with this signature and `graphics` live.
+unsafe fn void_of_five(address: usize, graphics: usize, x: i32, y: i32, width: i32, height: i32) {
+    // SAFETY: the caller names the address and signature.
+    let function: VoidOfFive = unsafe { core::mem::transmute(address) };
+    // SAFETY: see above.
+    unsafe { function(graphics, x, y, width, height) };
+}
+
+/// Call a firmware function taking eight arguments.
+///
+/// # Safety
+/// `address` must be the entry point with this signature and the objects live.
+unsafe fn void_of_eight(address: usize, first: usize, second: usize, text: TextBox) {
+    // SAFETY: the caller names the address and signature.
+    let function: VoidOfEight = unsafe { core::mem::transmute(address) };
+    // SAFETY: see above.
+    unsafe {
+        function(
+            first,
+            second,
+            text.x,
+            text.y,
+            text.width,
+            text.height,
+            text.flags,
+            text.align,
+            text.opacity,
+        );
+    }
+}
+
+/// Build a `juce::String` from a C string.
+///
+/// # Safety
+/// `address` must be the entry point of `String(const char *)` and `out`/`text`
+/// must be valid.
+unsafe fn string_from_c(address: usize, out: usize, text: usize) {
+    // SAFETY: the caller names the address and signature.
+    let function: VoidOfTwo = unsafe { core::mem::transmute(address) };
+    // SAFETY: see above.
+    unsafe { function(out, text) };
+}
+
 /// Set the fill colour.
 ///
 /// # Safety
 /// The graphics object must be live on the UI thread and the firmware initialized.
 pub unsafe fn colour(graphics: usize, value: u32) {
     // SAFETY: `graphics` is the app's object and the offset its own call.
-    unsafe { image::void_of_colour(image::base() + SET_COLOUR, graphics, value) };
+    unsafe { void_of_colour(image::base() + SET_COLOUR, graphics, value) };
 }
 
 /// Fill a rectangle in the current colour.
@@ -88,7 +168,7 @@ pub unsafe fn colour(graphics: usize, value: u32) {
 /// The graphics object must be live on the UI thread and the firmware initialized.
 pub unsafe fn rect(graphics: usize, x: i32, y: i32, width: i32, height: i32) {
     // SAFETY: as above.
-    unsafe { image::void_of_five(image::base() + FILL_RECT, graphics, x, y, width, height) };
+    unsafe { void_of_five(image::base() + FILL_RECT, graphics, x, y, width, height) };
 }
 
 /// Draw one line of text in the current colour.
@@ -116,7 +196,7 @@ pub unsafe fn text(
     // SAFETY: the string is NUL-terminated and both objects are live for the
     // calls below, which is how the app builds them.
     unsafe {
-        image::string_from_c(
+        string_from_c(
             base + STRING_FROM_C,
             string_word.as_mut_ptr() as usize,
             bytes.as_ptr() as usize,
@@ -125,7 +205,7 @@ pub unsafe fn text(
         font_fn(font.as_mut_ptr() as usize, 0, size);
         let set_font: unsafe extern "C" fn(usize, usize) = core::mem::transmute(base + SET_FONT);
         set_font(graphics, font.as_ptr() as usize);
-        image::void_of_eight(
+        void_of_eight(
             base + DRAW_TEXT,
             graphics,
             string_word.as_ptr() as usize,

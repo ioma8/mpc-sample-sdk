@@ -15,7 +15,11 @@ unsafe fn trim_control(selection: &Selection) -> Option<(usize, usize)> {
         return None;
     }
     let first = image::read_pointer(selection.screen().checked_add(0x110)?)?;
-    let second = image::read_pointer(selection.screen().checked_add(0x168)?)?;
+    let second = image::read_pointer(
+        selection
+            .screen()
+            .checked_add(crate::firmware::layout::SCREEN_CHOP_BINDING)?,
+    )?;
     let control = image::read_pointer(first.checked_add(0x50)?)?;
     if control == 0 || image::read_pointer(second.checked_add(0x20)?)? != control {
         return None;

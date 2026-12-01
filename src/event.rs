@@ -383,7 +383,7 @@ pub trait Mod: Send + 'static {
 ///
 /// A live 1.4.0.8 button event's surface plus this offset equals the DATA
 /// encoder event's object. This is an embedded object, not a pointer slot.
-pub const DATA_TARGET_OFFSET: usize = 0x2da8;
+pub const DATA_TARGET_OFFSET: usize = crate::firmware::layout::DATA_TARGET;
 
 /// The data target for an app surface, or zero when there is no surface.
 #[must_use]

@@ -3,14 +3,12 @@
 //! Two questions decide most of a mod's behaviour: is the Sample page the visible
 //! screen, and is it in chop mode? Both are read from the app's own state.
 
+use crate::firmware::layout;
 use crate::image;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 /// The Sample page's vtable, as an offset from the image base.
 pub const SAMPLE_PAGE_VTABLE: usize = crate::firmware::SAMPLE_PAGE_VTABLE.offset;
-/// `[screen + 0x1ee0]` is the 1.3 chop-mode view the predicate takes.
-#[cfg(feature = "fw-1-3")]
-const CHOP_VIEW: usize = 0x1ee0;
 /// The app's visibility predicate.
 const CHOP_PREDICATE: usize = crate::firmware::CHOP_PREDICATE.offset;
 
@@ -67,20 +65,23 @@ pub unsafe fn chop_mode(screen: usize) -> bool {
     unsafe {
         image::int_of_pointer(
             image::base() + CHOP_PREDICATE,
-            screen.wrapping_add(CHOP_VIEW),
+            screen.wrapping_add(layout::CHOP_VIEW),
         ) != 0
     }
 }
 
-/// The 1.4 handler reads bit 0 of its chop controller's byte at +0x53.
+/// The 1.4 handler reads bit 0 of its chop controller's flag byte.
 #[cfg(feature = "fw-1-4")]
 fn chop_controller_enabled(screen: usize) -> bool {
-    let Some(controller) = screen.checked_add(0x158).and_then(image::read_pointer) else {
+    let Some(controller) = screen
+        .checked_add(layout::CHOP_CONTROLLER)
+        .and_then(image::read_pointer)
+    else {
         return false;
     };
     let mut flag = [0_u8; 1];
     controller
-        .checked_add(0x53)
+        .checked_add(layout::CHOP_FLAG)
         .is_some_and(|address| image::read(address, &mut flag))
         && flag[0] & 1 != 0
 }

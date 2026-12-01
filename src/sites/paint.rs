@@ -71,8 +71,8 @@ unsafe extern "C" fn page_paint(component: usize, graphics: usize) {
     with_mod(|module| module.on_paint(&mut handle, event));
 }
 
-/// The slot of `paint` in the screen vtables (same index in both builds).
-const PAINT_SLOT: usize = 27;
+/// The slot of `paint` in the screen vtables.
+const PAINT_SLOT: usize = crate::firmware::layout::VTABLE_SLOT_PAINT;
 
 /// One vtable method the SDK replaces.
 #[derive(Clone, Copy)]

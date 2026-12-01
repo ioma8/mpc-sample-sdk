@@ -97,7 +97,9 @@ the loaded image (`base + offset`).
 ## 1.4.0.8 layout status
 
 The 1.4 build moved three app objects and left the slice, selection and layer
-internals byte-identical. Both layouts ship, selected by the same feature:
+internals byte-identical. Both layouts ship in
+`src/firmware/layout/{v1_3,v1_4}.rs`, selected by the same feature (this table
+mirrors that code):
 
 | object field | 1.3.0.12 | 1.4.0.8 |
 |---|---|---|
@@ -105,7 +107,7 @@ internals byte-identical. Both layouts ship, selected by the same feature:
 | screen selection / chop binding | `0x180` / `0x168` | `0x1c0` / `0x1a8` |
 | chop mode | view `0x1ee0` | controller at `screen+0x158`, flag `+0x53` bit 0 |
 | state layers / state program | `0x22e8` / `0x2310` | `0x23a8` / `0x23d0` |
-| pad tables (program and surface) | `0x2808` / `0x2810` | `0x28b0` / `0x28b8`, probed at runtime |
+| pad tables (program and surface) | `0x2808` / `0x2810` | `0x28b0` / `0x28b8` |
 | encoder data target | `0x2da8` | `0x2da8` (verified against live button and encoder events) |
 | binding state, selection, slice, layer and sample fields | unchanged | unchanged |
 

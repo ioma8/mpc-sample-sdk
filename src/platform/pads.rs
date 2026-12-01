@@ -10,83 +10,29 @@ use crate::image;
 const FREE_PAD: usize = crate::firmware::EXTRACT_FREE_PAD.offset;
 /// The app's "is this pad state busy" entry.
 const PAD_BUSY: usize = crate::firmware::PAD_BUSY.offset;
-/// `[program + 0x2808]` is the first pad state, `+0x2810` the last
-/// (`+0x28b0` / `+0x28b8` on 1.4.0.8).
-#[cfg(feature = "fw-1-4")]
-const PAD_STATES: usize = 0x28b0;
-#[cfg(feature = "fw-1-3")]
-const PAD_STATES: usize = 0x2808;
+/// `[program + layout::PAD_STATES]` is the first pad state.
+const PAD_STATES: usize = crate::firmware::layout::PAD_STATES;
 /// The app never has more pads than this.
 const MAX_PADS: usize = 128;
-/// `[surface + 0x2808]` is the first pad state, `+0x2810` the last
-/// (`+0x28b0` / `+0x28b8` on 1.4.0.8).
-#[cfg(feature = "fw-1-4")]
-const SURFACE_PADS: usize = 0x28b0;
-#[cfg(feature = "fw-1-3")]
-const SURFACE_PADS: usize = 0x2808;
-#[cfg(feature = "fw-1-4")]
-const SURFACE_PADS_END: usize = 0x28b8;
-#[cfg(feature = "fw-1-3")]
-const SURFACE_PADS_END: usize = 0x2810;
-/// The surface layout of the other stock build, tried when the profile's
-/// offset does not describe a pad table. The surface object cannot be reached
-/// in the lab, so this proves the table instead of trusting the guess.
-#[cfg(feature = "fw-1-4")]
-const ALTERNATE_SURFACE_PADS: usize = 0x2808;
-#[cfg(feature = "fw-1-3")]
-const ALTERNATE_SURFACE_PADS: usize = 0x28b0;
-#[cfg(feature = "fw-1-4")]
-const ALTERNATE_SURFACE_PADS_END: usize = 0x2810;
-#[cfg(feature = "fw-1-3")]
-const ALTERNATE_SURFACE_PADS_END: usize = 0x28b8;
+/// `[surface + layout::SURFACE_PADS]` bounds the surface's pad table.
+const SURFACE_PADS: (usize, usize) = crate::firmware::layout::SURFACE_PADS;
 
 /// The surface's pad table, validated: an ordered vector of at most
 /// [`MAX_PADS`] pointers.
 pub(crate) fn surface_pad_table(surface: usize) -> Option<(usize, usize)> {
-    for (step, (begin_offset, end_offset)) in [
-        (SURFACE_PADS, SURFACE_PADS_END),
-        (ALTERNATE_SURFACE_PADS, ALTERNATE_SURFACE_PADS_END),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let (Some(begin), Some(end)) = (
-            image::read_pointer(surface.checked_add(begin_offset)?),
-            image::read_pointer(surface.checked_add(end_offset)?),
-        ) else {
-            continue;
-        };
-        if begin == 0 || end <= begin {
-            continue;
-        }
-        let bytes = end.checked_sub(begin)?;
-        if bytes % 8 != 0 || bytes / 8 > MAX_PADS {
-            continue;
-        }
-        // The profile's offset is trusted; the other build's offset is only a
-        // fallback, and a parameter or listener vector has the same shape as a
-        // pad table, so prove its first slots hold live pad objects.
-        if step == 0 {
-            return Some((begin, end));
-        }
-        let count = bytes / 8;
-        let mut plausible = true;
-        for index in 0..count.min(4) {
-            match image::read_u64(begin + index * 8) {
-                Some(0) => {}
-                Some(value) if image::is_app_object(value as usize) => {}
-                _ => {
-                    plausible = false;
-                    break;
-                }
-            }
-        }
-        if plausible {
-            return Some((begin, end));
-        }
+    let (begin_offset, end_offset) = SURFACE_PADS;
+    let begin = image::read_pointer(surface.checked_add(begin_offset)?)?;
+    let end = image::read_pointer(surface.checked_add(end_offset)?)?;
+    if begin == 0 || end <= begin {
+        return None;
     }
-    None
+    let bytes = end.checked_sub(begin)?;
+    if bytes % 8 != 0 || bytes / 8 > MAX_PADS {
+        return None;
+    }
+    Some((begin, end))
 }
+
 /// `InstrumentLayer::active`, confirmed in the firmware's native serializer.
 const LAYER_ACTIVE: usize = 0xb18;
 
@@ -350,8 +296,7 @@ unsafe fn set_active_layer(layer: usize, active: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        ALTERNATE_SURFACE_PADS, ALTERNATE_SURFACE_PADS_END, MAX_PADS, PAD_STATES, SURFACE_PADS,
-        SURFACE_PADS_END, has_room, sample_for_pad, surface_pad_table,
+        MAX_PADS, PAD_STATES, SURFACE_PADS, has_room, sample_for_pad, surface_pad_table,
     };
 
     #[test]
@@ -364,7 +309,7 @@ mod tests {
     }
 
     #[test]
-    fn the_surface_pad_table_is_probed() {
+    fn the_surface_pad_table_is_read_from_the_profile_layout() {
         use crate::image::test_memory;
 
         fn put(bytes: &mut [u8], offset: usize, value: u64) {
@@ -372,11 +317,11 @@ mod tests {
         }
 
         let surface = 0x1000_0000_usize;
+        let (begin, end) = SURFACE_PADS;
         let mut bytes = vec![0_u8; 0x2900];
 
-        // Profile table: an empty (all-null) table inside the fixture.
-        put(&mut bytes, SURFACE_PADS, (surface + 0x1000) as u64);
-        put(&mut bytes, SURFACE_PADS_END, (surface + 0x1008) as u64);
+        put(&mut bytes, begin, (surface + 0x1000) as u64);
+        put(&mut bytes, end, (surface + 0x1008) as u64);
         assert_eq!(
             test_memory::with(vec![(surface, bytes.clone())], || surface_pad_table(
                 surface
@@ -384,38 +329,9 @@ mod tests {
             Some((surface + 0x1000, surface + 0x1008))
         );
 
-        // Profile slot empty, the other layout's slot valid.
-        put(&mut bytes, SURFACE_PADS, 0);
-        put(&mut bytes, SURFACE_PADS_END, 0);
-        put(
-            &mut bytes,
-            ALTERNATE_SURFACE_PADS,
-            (surface + 0x1100) as u64,
-        );
-        put(
-            &mut bytes,
-            ALTERNATE_SURFACE_PADS_END,
-            (surface + 0x1108) as u64,
-        );
-        assert_eq!(
-            test_memory::with(vec![(surface, bytes.clone())], || surface_pad_table(
-                surface
-            )),
-            Some((surface + 0x1100, surface + 0x1108))
-        );
-
-        // An element that is not a live app object rejects the offset.
-        put(
-            &mut bytes,
-            ALTERNATE_SURFACE_PADS,
-            (surface + 0x1200) as u64,
-        );
-        put(
-            &mut bytes,
-            ALTERNATE_SURFACE_PADS_END,
-            (surface + 0x1210) as u64,
-        );
-        put(&mut bytes, 0x1200, 1);
+        // An empty table is not a pad table.
+        put(&mut bytes, begin, 0);
+        put(&mut bytes, end, 0);
         assert_eq!(
             test_memory::with(vec![(surface, bytes.clone())], || surface_pad_table(
                 surface
@@ -423,18 +339,9 @@ mod tests {
             None
         );
 
-        // An inverted range is rejected too.
-        put(&mut bytes, 0x1200, 0);
-        put(
-            &mut bytes,
-            ALTERNATE_SURFACE_PADS,
-            (surface + 0x1210) as u64,
-        );
-        put(
-            &mut bytes,
-            ALTERNATE_SURFACE_PADS_END,
-            (surface + 0x1200) as u64,
-        );
+        // An inverted range is rejected.
+        put(&mut bytes, begin, (surface + 0x1210) as u64);
+        put(&mut bytes, end, (surface + 0x1200) as u64);
         assert_eq!(
             test_memory::with(vec![(surface, bytes)], || surface_pad_table(surface)),
             None
@@ -483,8 +390,8 @@ mod tests {
         let sample: usize = 0x0074_0000;
         let pointer = |address: usize| address.to_le_bytes().to_vec();
         let regions = vec![
-            (surface + SURFACE_PADS, pointer(array)),
-            (surface + SURFACE_PADS_END, pointer(array + 8)),
+            (surface + SURFACE_PADS.0, pointer(array)),
+            (surface + SURFACE_PADS.1, pointer(array + 8)),
             (array, pointer(state)),
             (
                 state + crate::platform::descent::STATE_LAYERS_OFFSET,
@@ -557,8 +464,8 @@ mod tests {
         );
         let pointer = |value: usize| value.to_le_bytes().to_vec();
         let base = vec![
-            (surface + SURFACE_PADS, pointer(array)),
-            (surface + SURFACE_PADS_END, pointer(array + 8)),
+            (surface + SURFACE_PADS.0, pointer(array)),
+            (surface + SURFACE_PADS.1, pointer(array + 8)),
             (array, pointer(state)),
             (
                 state + crate::platform::descent::STATE_LAYERS_OFFSET,

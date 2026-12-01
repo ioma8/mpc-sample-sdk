@@ -15,14 +15,15 @@
 //! Each entry names one place in the stock app: a hook the SDK patches, a
 //! function the SDK calls, data it reads, or a guard word that proves the image
 //! is the tested firmware. Modules refer to these constants instead of spelling
-//! addresses. A firmware bump edits this table, the object-layout constants in
-//! `platform`, the vtable slot indices and the anchors, and the checker's
-//! reported count.
+//! addresses. A firmware bump edits this table, `firmware/layout` (object fields
+//! and vtable slots) and the anchors, and updates the checker's reported count.
 
 #[cfg(feature = "fw-1-3")]
 mod v1_3;
 #[cfg(feature = "fw-1-4")]
 mod v1_4;
+
+pub(crate) mod layout;
 
 #[cfg(all(feature = "fw-1-3", feature = "fw-1-4"))]
 compile_error!("enable only one firmware profile: `fw-1-3` or `fw-1-4`");

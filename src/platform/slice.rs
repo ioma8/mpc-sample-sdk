@@ -89,7 +89,7 @@ impl Snapshot {
         unsafe {
             image::void_of_pointer(image::base() + SLICE_RESET, slices.continuation);
             for (index, &(start, _)) in self.0.iter().enumerate() {
-                if usize::try_from(image::insert_slice(
+                if usize::try_from(insert_slice(
                     image::base() + SLICE_INSERT,
                     slices.continuation,
                     start,
@@ -159,14 +159,31 @@ const SLICE_INSERT: usize = crate::firmware::SLICE_INSERT.offset;
 const SLICE_SET_END: usize = crate::firmware::SLICE_SET_END.offset;
 /// The app's selection setter.
 const SELECT_SLICE: usize = crate::firmware::SELECT_SLICE.offset;
-/// `[screen + 0x180]` is the selection connector (`+0x1c0` on 1.4.0.8).
+/// `[screen + layout::SCREEN_SELECTION]` is the selection connector.
 /// The native 1.4 Extract handler calls the selection setter on this connector.
-#[cfg(feature = "fw-1-4")]
-const SCREEN_SELECTION: usize = 0x1c0;
-#[cfg(feature = "fw-1-3")]
-const SCREEN_SELECTION: usize = 0x180;
+const SCREEN_SELECTION: usize = crate::firmware::layout::SCREEN_SELECTION;
 /// The selection model within the connector; the setter receives the index separately.
 const SELECTION_INDEX: usize = 0x618;
+
+/// A firmware function taking a continuation and four integers.
+type InsertSlice = unsafe extern "C" fn(usize, u32, u32, u32) -> i32;
+
+/// Call the app's slice Insert.
+///
+/// # Safety
+/// `address` must be the app's insert entry and the arguments valid for it.
+unsafe fn insert_slice(
+    address: usize,
+    continuation: usize,
+    start: u32,
+    count: u32,
+    frames: u32,
+) -> i32 {
+    // SAFETY: the caller names the address and signature.
+    let function: InsertSlice = unsafe { core::mem::transmute(address) };
+    // SAFETY: see above.
+    unsafe { function(continuation, start, count, frames) }
+}
 
 /// Whether `positions` is a complete, ordered replacement for a sample.
 ///
@@ -214,7 +231,7 @@ pub unsafe fn write_markers(sample: usize, positions: &[u32], frames: u32, scree
     unsafe {
         image::void_of_pointer(image::base() + SLICE_RESET, slices.continuation);
         for (index, position) in positions.iter().enumerate() {
-            let assigned = image::insert_slice(
+            let assigned = insert_slice(
                 image::base() + SLICE_INSERT,
                 slices.continuation,
                 *position,
@@ -239,11 +256,8 @@ pub unsafe fn write_markers(sample: usize, positions: &[u32], frames: u32, scree
 /// The view's cached chop mode callback, used when the binding is already torn
 /// down.
 const SET_CHOP_MODE: usize = crate::firmware::SET_CHOP_MODE.offset;
-/// `[screen + 0x168]` is the chop binding (`+0x1a8` on 1.4.0.8).
-#[cfg(feature = "fw-1-4")]
-const SCREEN_BINDING: usize = 0x1a8;
-#[cfg(feature = "fw-1-3")]
-const SCREEN_BINDING: usize = 0x168;
+/// `[screen + layout::SCREEN_CHOP_BINDING]` is the chop binding.
+const SCREEN_BINDING: usize = crate::firmware::layout::SCREEN_CHOP_BINDING;
 /// The binding's flags byte, owner, manager and invoke slot.
 const BINDING_FLAGS: usize = 0xe8;
 const BINDING_OWNER: usize = 0xe0;
@@ -333,12 +347,8 @@ pub unsafe fn set_kind(screen: usize, kind: i32) -> bool {
 /// The binding's type byte, or -1 when there is no binding.
 #[must_use]
 pub fn chop_kind(screen: usize) -> i32 {
-    /// `[screen + 0x168]` is the chop binding, `+0x9c` its type
-    /// (`+0x1a8` on 1.4.0.8).
-    #[cfg(feature = "fw-1-4")]
-    const SCREEN_BINDING: usize = 0x1a8;
-    #[cfg(feature = "fw-1-3")]
-    const SCREEN_BINDING: usize = 0x168;
+    /// `[screen + layout::SCREEN_CHOP_BINDING]` is the chop binding, `+0x9c` its type.
+    const SCREEN_BINDING: usize = crate::firmware::layout::SCREEN_CHOP_BINDING;
     const BINDING_TYPE: usize = 0x9c;
     image::read_pointer(screen.checked_add(SCREEN_BINDING).unwrap_or(0))
         .and_then(|binding| image::read_u32(binding.wrapping_add(BINDING_TYPE)))

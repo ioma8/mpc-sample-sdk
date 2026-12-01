@@ -21,7 +21,7 @@ pub fn text_editor_vtable() -> usize {
 /// `editor` must be the supported firmware's live `ui::TextEditor` and this
 /// must run on the UI thread that owns it.
 pub unsafe fn replace_native_text_editor(editor: usize, text: &core::ffi::CStr) -> bool {
-    const KEY_PRESSED_SLOT: usize = 28;
+    const KEY_PRESSED_SLOT: usize = crate::firmware::layout::VTABLE_SLOT_KEY_PRESSED;
     type KeyPressed = unsafe extern "C" fn(usize, *const NativeKeyPress) -> bool;
 
     if !text.to_bytes().is_ascii()
