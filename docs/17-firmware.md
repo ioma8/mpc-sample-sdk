@@ -17,7 +17,7 @@ only place addresses live.
 Until the port is released, use the Git revision; for example, for 1.4:
 
 ```toml
-mpc-sample-sdk = { git = "https://github.com/ioma8/mpc-sample-sdk.git", rev = "1ec4ad8", default-features = false, features = ["fw-1-4"] }
+mpc-sample-sdk = { git = "https://github.com/ioma8/mpc-sample-sdk.git", rev = "4d486a4", default-features = false, features = ["fw-1-4"] }
 ```
 
 ## The normal path
