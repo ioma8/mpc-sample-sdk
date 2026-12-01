@@ -18,7 +18,7 @@ vtable slots live.
 Until the port is released, use the Git revision; for example, for 1.4:
 
 ```toml
-mpc-sample-sdk = { git = "https://github.com/ioma8/mpc-sample-sdk.git", rev = "da47cd0", default-features = false, features = ["fw-1-4"] }
+mpc-sample-sdk = { git = "https://github.com/ioma8/mpc-sample-sdk.git", rev = "10b3cce", default-features = false, features = ["fw-1-4"] }
 ```
 
 ## The normal path

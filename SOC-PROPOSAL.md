@@ -44,7 +44,8 @@ This document records **where responsibilities are mixed, why that is a problem,
 | M7 AutoTrim variants | done | `mpc_sample_sdk::platform::trim::apply` |
 
 Commits: `1f394f4`, `740ecc8`, `8aa09f6`, `98e2c17`, `cd7d49a`, `424bc8c`, `31ec728`,
-`f6ba889`, `08395ea`, `da47cd0` (SDK); `7809793`, `a4c99ea`, `8263a6d` (minimod).
+`f6ba889`, `08395ea`, `da47cd0`, `1daf638`, `10b3cce` (SDK); `7809793`, `a4c99ea`,
+`8263a6d`, `28246b5` (minimod). Also: the 1.4 trim connector stays at `+0x168`.
 
 ---
 
