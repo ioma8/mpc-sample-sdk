@@ -2,7 +2,7 @@
 //!
 //! Each site decodes its arguments into an event, calls the mod, and then either
 //! forwards the app's own displaced function or swallows the event.  The
-//! originals are stored here and never leave this module.
+//! displaced functions are stored here; the handlers read them from this module.
 
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
@@ -976,44 +976,84 @@ unsafe extern "C" fn page_paint(component: usize, graphics: usize) {
     with_mod(|module| module.on_paint(&mut handle, event));
 }
 
-/// Install the page paint over the app's vtable slot.
-fn install_paint(base: usize) -> bool {
-    let address = base + crate::firmware::SAMPLE_PAGE_VTABLE.offset;
+/// The slot of `paint` in the screen vtables (same index in both builds).
+const PAINT_SLOT: usize = 27;
+
+/// One vtable method the SDK replaces.
+#[derive(Clone, Copy)]
+struct VtablePatch {
+    /// Offset of the vtable in the firmware image.
+    vtable: usize,
+    /// Offset of the method the slot must currently hold.
+    anchor: usize,
+    /// Slot index inside the vtable.
+    slot: usize,
+}
+
+/// Replace one vtable method, returning the displaced method.
+///
+/// Fails closed unless the vtable is mapped, the slot holds the fingerprinted
+/// method, and the slot does not already hold `handler`.
+///
+/// # Safety
+///
+/// `base` must be the verified image and `handler` must have the method's ABI.
+unsafe fn install_vtable(base: usize, patch: VtablePatch, handler: usize) -> Option<usize> {
+    let address = base.checked_add(patch.vtable)?;
     // SAFETY: the pointer is only compared, never dereferenced.
     if unsafe { !image::mapped(address as *const u8) } {
-        return false;
+        return None;
     }
-    // SAFETY: the address is inside the app's screen vtable.
-    let slot = unsafe { (address as *mut usize).add(27) };
+    // SAFETY: the vtable is mapped and belongs to the app image.
+    let slot = unsafe { (address as *mut usize).add(patch.slot) };
     // SAFETY: see above.
     let original = unsafe { *slot };
-    // The vtable must be the tested build's: its paint slot points at the
-    // fingerprinted paint. A wrong data offset would otherwise turn this into a
-    // pointer write into arbitrary mapped memory.
-    if original != base + crate::firmware::PAINT.offset {
-        return false;
-    }
-    // SAFETY: the original is the app's own paint.
-    unsafe {
-        ORIGINAL_PAINT =
-            core::mem::transmute::<usize, Option<unsafe extern "C" fn(usize, usize)>>(original);
+    // A wrong vtable/anchor must not turn this into a pointer write into
+    // arbitrary mapped memory; a repeated install must not re-save our handler.
+    if original != base.checked_add(patch.anchor)? || original == handler {
+        return None;
     }
     let page = address & !0xfff;
-    // SAFETY: the page is inside the app's image.
-    let unlocked = unsafe {
+    // SAFETY: the vtable page is inside the app's image.
+    if unsafe {
         libc::mprotect(
             page as *mut libc::c_void,
             0x1000,
             libc::PROT_READ | libc::PROT_WRITE,
         )
-    } == 0;
-    if !unlocked {
-        return false;
+    } != 0
+    {
+        return None;
     }
-    // SAFETY: the page is writable now.
+    // SAFETY: the page is writable, the slot holds the anchored method, and the
+    // page is restored to read-only below.
     unsafe {
-        *slot = page_paint as *const () as usize;
+        *slot = handler;
         libc::mprotect(page as *mut libc::c_void, 0x1000, libc::PROT_READ);
+    }
+    Some(original)
+}
+
+/// Install the page paint over the app's vtable slot.
+fn install_paint(base: usize) -> bool {
+    // SAFETY: `base` is the verified image and `page_paint` matches the ABI.
+    let Some(original) = (unsafe {
+        install_vtable(
+            base,
+            VtablePatch {
+                vtable: crate::firmware::SAMPLE_PAGE_VTABLE.offset,
+                anchor: crate::firmware::PAINT.offset,
+                slot: PAINT_SLOT,
+            },
+            page_paint as *const () as usize,
+        )
+    }) else {
+        return false;
+    };
+    // SAFETY: `original` is the app's own paint, displaced above.
+    unsafe {
+        ORIGINAL_PAINT =
+            core::mem::transmute::<usize, Option<unsafe extern "C" fn(usize, usize)>>(original);
     }
     true
 }
@@ -1039,47 +1079,25 @@ unsafe extern "C" fn project_save_paint(component: usize, graphics: usize) {
 
 /// Install a post-paint callback on the native Save Project name screen.
 fn install_project_save_paint(base: usize) -> bool {
-    let address = base + crate::firmware::PROJECT_SAVE_SCREEN_VTABLE.offset;
-    // SAFETY: only check that the firmware vtable address is mapped.
-    if unsafe { !image::mapped(address as *const u8) } {
-        return false;
-    }
-    // SAFETY: the address is the supported firmware's ProjectSaveScreen vtable.
-    let slot = unsafe { (address as *mut usize).add(27) };
-    // SAFETY: the vtable address is mapped and belongs to the app image.
-    let original = unsafe { *slot };
-    // Same anchor as the Sample page: only patch a vtable whose paint slot is
-    // the fingerprinted function.
-    if original != base + crate::firmware::PAINT.offset
-        || original == project_save_paint as *const () as usize
-    {
-        return false;
-    }
-    // SAFETY: ProjectSaveScreen::paint has the same ABI as page_paint.
-    unsafe {
-        ORIGINAL_PROJECT_SAVE_PAINT = Some(core::mem::transmute::<
-            usize,
-            unsafe extern "C" fn(usize, usize),
-        >(original));
-    }
-    let page = address & !0xfff;
-    // SAFETY: the vtable page is inside the app's image.
-    let unlocked = unsafe {
-        libc::mprotect(
-            page as *mut libc::c_void,
-            0x1000,
-            libc::PROT_READ | libc::PROT_WRITE,
+    // SAFETY: `base` is the verified image and `project_save_paint` matches the
+    // paint ABI.
+    let Some(original) = (unsafe {
+        install_vtable(
+            base,
+            VtablePatch {
+                vtable: crate::firmware::PROJECT_SAVE_SCREEN_VTABLE.offset,
+                anchor: crate::firmware::PAINT.offset,
+                slot: PAINT_SLOT,
+            },
+            project_save_paint as *const () as usize,
         )
-    } == 0;
-    if !unlocked {
-        // SAFETY: the hook is not installed.
-        unsafe { ORIGINAL_PROJECT_SAVE_PAINT = None };
+    }) else {
         return false;
-    }
-    // SAFETY: the page is writable and the displaced method is saved above.
+    };
+    // SAFETY: `original` is the app's own paint, displaced above.
     unsafe {
-        *slot = project_save_paint as *const () as usize;
-        libc::mprotect(page as *mut libc::c_void, 0x1000, libc::PROT_READ);
+        ORIGINAL_PROJECT_SAVE_PAINT =
+            Some(core::mem::transmute::<usize, unsafe extern "C" fn(usize, usize)>(original));
     }
     true
 }

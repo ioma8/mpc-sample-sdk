@@ -80,7 +80,7 @@ pub fn from_object(sample: usize, frames: u32) -> Option<PathBuf> {
 /// The path found by walking the object's pointer graph, one and two levels
 /// deep, then the raw bytes around the object.
 #[must_use]
-pub fn from_object_graph(object: usize, frames: u32) -> Option<PathBuf> {
+pub(crate) fn from_object_graph(object: usize, frames: u32) -> Option<PathBuf> {
     for offset in (0..0x2000_usize).step_by(8) {
         let Some(pointer) = image::read_pointer(object.wrapping_add(offset)) else {
             continue;
@@ -122,7 +122,7 @@ pub fn from_object_graph(object: usize, frames: u32) -> Option<PathBuf> {
 /// exactly one file matches, and callers should pass the recording's own project
 /// directory rather than all temporary projects.
 #[must_use]
-pub fn unique(root: &Path, frames: u32, channels: u16, rate: u32) -> Option<PathBuf> {
+pub(crate) fn unique(root: &Path, frames: u32, channels: u16, rate: u32) -> Option<PathBuf> {
     let mut found: Option<PathBuf> = None;
     let mut matches = 0_usize;
     for path in wav_files(root) {
@@ -142,14 +142,14 @@ pub fn unique(root: &Path, frames: u32, channels: u16, rate: u32) -> Option<Path
 
 /// The first path in `text` whose WAV has exactly `frames` frames.
 #[must_use]
-pub fn in_text(text: &[u8], frames: u32) -> Option<PathBuf> {
+pub(crate) fn in_text(text: &[u8], frames: u32) -> Option<PathBuf> {
     in_text_under(text, frames, &ROOTS)
 }
 
 /// [`in_text`] with an explicit set of roots, so the rules can be tested
 /// against a temporary directory.
 #[must_use]
-pub fn in_text_under(text: &[u8], frames: u32, roots: &[&[u8]]) -> Option<PathBuf> {
+pub(crate) fn in_text_under(text: &[u8], frames: u32, roots: &[&[u8]]) -> Option<PathBuf> {
     for root in roots {
         let Some(start) = find(text, root) else {
             continue;

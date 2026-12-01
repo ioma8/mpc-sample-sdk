@@ -305,13 +305,13 @@ pub unsafe fn stream_geometry(pcm: usize) -> Option<StreamGeometry> {
 pub const OUTTAP_FRAMES: usize = 44_100 * 2;
 
 /// The last output delay the device reported, in frames.
-pub static mut G_OUT_DELAY: u32 = 0;
+static mut G_OUT_DELAY: u32 = 0;
 /// The same, smoothed, which is what a take uses.
-pub static mut G_OUT_DELAY_AVG: u32 = 0;
+static mut G_OUT_DELAY_AVG: u32 = 0;
 /// The loudest sample written since the last reset, as bits.
-pub static mut G_OUT_PEAK_BITS: u32 = 0;
+static mut G_OUT_PEAK_BITS: u32 = 0;
 /// How many buffers have been written.
-pub static mut G_OUT_WRITE_CALLS: u32 = 0;
+static mut G_OUT_WRITE_CALLS: u32 = 0;
 /// The output tap: the last two seconds, channel zero.
 #[unsafe(no_mangle)]
 pub static mut g_outtap: [f32; OUTTAP_FRAMES] = [0.0; OUTTAP_FRAMES];
@@ -723,7 +723,7 @@ fn input_usable(frames: usize, size: u64, channels: u32, s32: i32) -> bool {
 }
 
 /// How many times the app asked for input audio.
-pub static mut G_AUDIO_IN_CALLS: u32 = 0;
+static mut G_AUDIO_IN_CALLS: u32 = 0;
 
 /// The app's own `snd_pcm_readi`.
 static REAL_READI: std::sync::OnceLock<Option<unsafe extern "C" fn(usize, *mut u8, u64) -> i64>> =

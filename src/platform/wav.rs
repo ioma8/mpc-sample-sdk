@@ -189,7 +189,7 @@ fn scan(file: &File) -> Option<(Format, u64, u32)> {
     if data_bytes == 0 || format.channels == 0 || format.rate == 0 || frame_bytes == 0 {
         return None;
     }
-    if !(format.channels <= 2 && (8_000..=192_000).contains(&format.rate)) {
+    if !(format.channels <= 2 && super::limits::RATE_RANGE.contains(&format.rate)) {
         return None;
     }
     if data_bytes % frame_bytes != 0 {

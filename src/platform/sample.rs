@@ -156,14 +156,7 @@ pub fn root_note(sample: usize) -> i32 {
 /// A sample's frames, channels and rate, when its metadata is usable.
 #[must_use]
 pub fn geometry(sample: usize) -> Option<(u32, u16, u32)> {
-    let frames = frames(sample);
-    if frames == 0 {
-        return None;
-    }
-    let metadata = descent::metadata_block(sample)?;
-    let channels = u16::try_from(image::read_u32(metadata)? & 0xffff).ok()?;
-    let rate = image::read_u32(metadata.checked_add(8)?)?;
-    Some((frames, channels, rate))
+    descent::geometry(sample).map(|geometry| (geometry.frames, geometry.channels, geometry.rate))
 }
 
 // The app's Temporary Samples service and one native seed for Extract.

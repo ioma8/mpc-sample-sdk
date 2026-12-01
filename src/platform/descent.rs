@@ -6,8 +6,6 @@
 //! once. Each step returns `None` for a null or unreadable pointer, so a stale
 //! pointer anywhere in the chain means "no sample", never a guess.
 
-use core::ops::RangeInclusive;
-
 use crate::firmware;
 use crate::image;
 
@@ -31,10 +29,19 @@ const STATE_PROGRAM: usize = 0x2310;
 /// `[layers + 0x4a8]` is the slot holding the selected sample.
 /// The layers offset of the selected-sample slot, for layouts that reach past it.
 pub(crate) const LAYERS_SAMPLE_OFFSET: usize = 0x4a8;
+/// `[layers + 0x7b8]` is the trim start frame on 1.3.0.12.
+#[cfg(feature = "fw-1-3")]
+const LAYERS_TRIM_START: usize = 0x7b8;
+/// `[layers + 0x810]` is the trim end frame on 1.3.0.12.
+#[cfg(feature = "fw-1-3")]
+const LAYERS_TRIM_END: usize = 0x810;
+/// `[layers + 0x868]` mirrors the trim start frame for the page's own view.
+#[cfg(feature = "fw-1-3")]
+const LAYERS_TRIM_START_MIRROR: usize = 0x868;
 /// `[sample + 0x130]` is its metadata block.
 pub(crate) const SAMPLE_METADATA_OFFSET: usize = 0x130;
 /// Shortest and longest sample rate the app accepts.
-pub(crate) const RATE_RANGE: RangeInclusive<u32> = 8_000..=192_000;
+pub(crate) use super::limits::RATE_RANGE;
 
 /// The Sample page, after its vtable has been recognised.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,6 +113,28 @@ impl Layers {
     /// The selected sample object.
     pub(crate) fn sample(self) -> Option<usize> {
         image::read_pointer(self.sample_slot()?)
+    }
+
+    /// Write the 1.3 page model's trim fields for `sample`.
+    ///
+    /// # Safety
+    ///
+    /// The layer list must be live on the UI thread; `sample` must be the
+    /// object the caller validated and the bounds must be inclusive.
+    #[cfg(feature = "fw-1-3")]
+    pub(crate) unsafe fn write_trim(self, sample: usize, first: u32, last: u32) -> bool {
+        if self.sample() != Some(sample) || first > last {
+            return false;
+        }
+        let first = first.to_le_bytes();
+        let last = last.to_le_bytes();
+        // SAFETY: the caller guarantees the live layer list; these are the
+        // documented u32 trim fields in it.
+        unsafe {
+            image::write(self.0 + LAYERS_TRIM_START, &first)
+                && image::write(self.0 + LAYERS_TRIM_END, &last)
+                && image::write(self.0 + LAYERS_TRIM_START_MIRROR, &first)
+        }
     }
 }
 
@@ -233,5 +262,48 @@ mod tests {
                 },
             ))
         );
+    }
+
+    #[cfg(all(feature = "fw-1-3", target_os = "linux"))]
+    #[test]
+    fn write_trim_writes_the_three_fields_of_the_verified_sample() {
+        use super::{LAYERS_SAMPLE_OFFSET, Layers};
+
+        let mut storage = [0_u8; 0x900];
+        let base = storage.as_mut_ptr();
+        let address = base as usize;
+        let sample = 0x0040_0000_usize;
+        let slot = address + LAYERS_SAMPLE_OFFSET;
+        test_memory::with(vec![(slot, sample.to_le_bytes().to_vec())], || {
+            let layers = Layers::at(address);
+            assert_eq!(layers.sample(), Some(sample));
+            // SAFETY: `storage` is a live local large enough for every field.
+            assert!(unsafe { layers.write_trim(sample, 10, 20) });
+            let word = |at: usize| {
+                // SAFETY: the offset is inside `storage` and u32-aligned enough
+                // for an unaligned read.
+                unsafe { core::ptr::read_unaligned(base.add(at).cast::<u32>()) }
+            };
+            assert_eq!(word(0x7b8), 10);
+            assert_eq!(word(0x810), 20);
+            assert_eq!(word(0x868), 10);
+            // SAFETY: as above; a different sample is refused before any write.
+            assert!(!unsafe { layers.write_trim(sample.wrapping_add(1), 1, 2) });
+            assert_eq!(word(0x7b8), 10);
+        });
+    }
+
+    #[test]
+    fn the_public_sample_geometry_is_the_validated_one() {
+        for (channels, frames, rate) in [(1, 10, 44_100), (2, 0, 48_000), (6, 10, 48_000)] {
+            let (sample, regions) = sample_with(channels, frames, rate);
+            let found = test_memory::with(regions, || {
+                (
+                    geometry(sample).map(|g| (g.frames, g.channels, g.rate)),
+                    crate::platform::sample::geometry(sample),
+                )
+            });
+            assert_eq!(found.0, found.1);
+        }
     }
 }
