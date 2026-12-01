@@ -101,6 +101,9 @@ pub unsafe fn install(module: &'static mut dyn Mod) -> Result<(), InstallError> 
     if !unsafe { sites::install(firmware.base()) } {
         return Err(InstallError::NoHooks);
     }
+    if let Some(hook) = module.pitch_hook() {
+        let _ = crate::runtime::PITCH.set(hook);
+    }
     crate::runtime::set_hooks(module.audio(), module.input());
     // Publish before on_start: a callback the mod triggers from its start hook
     // (a paint, a label assignment) must find the module, not an empty slot.

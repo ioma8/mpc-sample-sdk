@@ -244,9 +244,12 @@ const FINE_TUNE_SLOT: u64 = 1;
 ///
 /// The app calls this with its own arguments.
 pub(super) unsafe extern "C" fn pitch(app: usize, a: u64, b: u64, applied: i32) {
-    let (offset, cents) =
+    let (offset, cents) = if let Some(convert) = crate::runtime::PITCH.get() {
+        convert(applied)
+    } else {
         with_mod(|module| (module.on_pitch(applied), module.on_pitch_fine(applied)))
-            .unwrap_or((applied, 0));
+            .unwrap_or((applied, 0))
+    };
     // SAFETY: the original is the app's own setter.
     unsafe {
         if let Some(forward) = originals().pitch {

@@ -14,6 +14,9 @@ use crate::event::{AudioHooks, InputHooks, Mod};
 static MODULE: std::sync::OnceLock<std::sync::Mutex<&'static mut dyn Mod>> =
     std::sync::OnceLock::new();
 
+type PitchHook = fn(i32) -> (i32, i32);
+pub(crate) static PITCH: std::sync::OnceLock<PitchHook> = std::sync::OnceLock::new();
+
 /// The audio-side hooks, copied out of the mod at install.
 ///
 /// Audio callbacks call these function pointers directly instead of taking the

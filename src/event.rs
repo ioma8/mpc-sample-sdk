@@ -362,6 +362,12 @@ pub trait Mod: Send + 'static {
     /// whether it was the Sample page.
     fn on_paint(&mut self, _graphics: &mut Graphics, _event: PaintEvent) {}
 
+    /// Optional lock-independent pitch conversion, returning semitones and fine units.
+    /// The callback can run concurrently and replaces both mutable pitch handlers.
+    fn pitch_hook(&self) -> Option<fn(i32) -> (i32, i32)> {
+        None
+    }
+
     /// Independent callbacks for time-sensitive input, copied at installation.
     ///
     /// These callbacks run without the UI lock; implementations must synchronize

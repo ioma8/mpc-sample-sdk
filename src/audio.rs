@@ -1,7 +1,7 @@
 //! Device audio: the ALSA taps, the stream geometry they read, and the two
 //! callbacks a mod uses to hear the input and mix into the output.
 //!
-//! The app resolves these four symbols by name, so the SDK defines them with
+//! The app resolves these symbols by name, so the SDK defines them with
 //! `#[no_mangle]`.  Everything a mod needs is in [`OutputInfo`] and the input
 //! callbacks; the device's own handles never reach the mod.
 
@@ -409,6 +409,7 @@ impl Stream {
     ///
     /// `pcm` is the app's live handle.
     unsafe fn refresh(&self, pcm: usize) -> Geometry {
+        BUF_DIRTY.fetch_and(!self.dirty_bit, Ordering::AcqRel);
         // SAFETY: the geometry reads the stream's own parameters.
         let device = unsafe { stream_geometry(pcm) }.unwrap_or_default();
         let frames = device.buffer;
@@ -427,9 +428,6 @@ impl Stream {
         self.period.store(geometry.period, Ordering::Release);
         self.rate.store(geometry.rate, Ordering::Release);
         (self.mirror)(&geometry);
-        if frames != 0 {
-            BUF_DIRTY.fetch_and(!self.dirty_bit, Ordering::AcqRel);
-        }
         geometry
     }
 
@@ -920,12 +918,32 @@ pub unsafe extern "C" fn snd_pcm_hw_params_set_channels(
     unsafe { set_channels_with(real, pcm, params, channels) }
 }
 
-/// Force the four ALSA symbols into the final shared object.
+/// Apply new hardware parameters and invalidate both cached stream geometries.
+///
+/// # Safety
+/// Both arguments must be live ALSA objects as required by the native function.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn snd_pcm_hw_params(pcm: usize, params: usize) -> i32 {
+    type Apply = unsafe extern "C" fn(usize, usize) -> i32;
+    static REAL: std::sync::OnceLock<Option<Apply>> = std::sync::OnceLock::new();
+    let Some(apply) = *REAL.get_or_init(|| look_up(c"snd_pcm_hw_params")) else {
+        return -libc::ENOSYS;
+    };
+    // SAFETY: forward the original ALSA objects unchanged.
+    let result = unsafe { apply(pcm, params) };
+    if result >= 0 {
+        mark_buffers_stale();
+    }
+    result
+}
+
+/// Force the ALSA symbols into the final shared object.
 ///
 /// The app resolves them by name, and link-time garbage collection would
 /// otherwise drop functions nothing in Rust calls.  The loader calls this once.
 pub fn keep_exports() {
     let kept = [
+        snd_pcm_hw_params as *const () as usize,
         snd_pcm_writei as *const () as usize,
         snd_pcm_readi as *const () as usize,
         snd_pcm_readn as *const () as usize,
