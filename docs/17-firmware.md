@@ -11,13 +11,14 @@ any other image instead of patching the wrong offsets.
 
 Both tables use the same names, so a mod selects the firmware once, in its
 manifest, and normally never branches in code. A few operations are
-profile-specific capabilities (`Selection::set_trim_bounds` writes the page
-model on 1.3 and the native control surface on 1.4); the table is still the
-only place addresses live.
+profile-specific capabilities (`platform::trim::apply` writes the page model on
+1.3 and the native control surface on 1.4); the table is still the only place
+addresses live, and `firmware/layout` is the only place field offsets and
+vtable slots live.
 Until the port is released, use the Git revision; for example, for 1.4:
 
 ```toml
-mpc-sample-sdk = { git = "https://github.com/ioma8/mpc-sample-sdk.git", rev = "4d486a4", default-features = false, features = ["fw-1-4"] }
+mpc-sample-sdk = { git = "https://github.com/ioma8/mpc-sample-sdk.git", rev = "f6ba889", default-features = false, features = ["fw-1-4"] }
 ```
 
 ## The normal path

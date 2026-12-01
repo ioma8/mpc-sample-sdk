@@ -1,6 +1,6 @@
 # Separation-of-Concerns review and proposal
 
-**Status:** proposal only — no source was changed in this pass.
+**Status:** implemented for the SDK; minimod M1/M4/M6/M7 done, M2 partial, M3/M5 open. See the status table below.
 **Review date:** 2026-12-01.
 **Scope:**
 - `mpc-sample-sdk` — `main` at `4dd6077` (code `4d486a4`), 13.1k lines of Rust.
@@ -18,6 +18,33 @@
 | minimod `--no-default-features --features fw-1-4,dictation` | 97 + 63 passed |
 
 This document records **where responsibilities are mixed, why that is a problem, and what seam should replace the mix**. It is deliberately conservative: most of the 17 findings are correctness-neutral today and are ranked by change cost; the ones that name a plausible defect path are called out in their severity, evidence and reasoning.
+
+---
+
+## Implementation status (2026-12-01)
+
+| finding | status | where |
+|---|---|---|
+| S1 `sites.rs` god module | done | `sites/{mod,input,paint,replay,extract}`, `platform/text.rs` |
+| S2 displaced functions | done | `OnceLock` per service; no `sites` in `platform` |
+| S3 Extract model/hooks | done | `platform/{extract,command}`, `sites/extract` |
+| S4 trim owner | done | `platform/trim/{v1_3,v1_4}`; `set_trim_bounds` is a shim |
+| S5 layout/rate copies | done | `layout`, `write_trim`, `RATE_RANGE` |
+| S6 firmware contract | done | `firmware/layout/{v1_3,v1_4}`; probe removed |
+| S7 image boundary | partial | draw/slice shims moved; `image::base()` still used by hooks |
+| S8 event ownership | done | `event` types; `input::held`, `sites::replay` |
+| S9 loader split | done | `runtime`, `input/held`, `sites/replay` |
+| S10 public surface | partial | many internals are `pub(crate)`; the contract list is not yet a CI check |
+| M1 speech layers | partial | `speech/{capture,backend}` split; session/editor remain in `speech.rs` |
+| M2 ui layers | partial | octave/microtonal state moved to `levels`; dispatch/restore/pump remain |
+| M3 jobflow | open | — |
+| M4 bass preset store | done | `bass_page`; menu keeps the rows |
+| M5 dispatch/screen facts | open | mirrors remain; a snapshot needs a design pass |
+| M6 pad counts/root | done | `pad_layout`, `tuning` |
+| M7 AutoTrim variants | done | `mpc_sample_sdk::platform::trim::apply` |
+
+Commits: `1f394f4`, `740ecc8`, `8aa09f6`, `98e2c17`, `cd7d49a`, `424bc8c`, `31ec728`, `f6ba889`
+(SDK), `7809793` (minimod).
 
 ---
 
