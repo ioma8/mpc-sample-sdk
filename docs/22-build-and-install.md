@@ -124,6 +124,12 @@ mod is unloaded by `lab.py preload --off` or a VM restart.
    only, so a power cut inside that short window can leave the card with only
    `.autorun.sh.off`; rename it back to `autorun.sh` (on a computer) to
    recover.
+
+If the card is not picked up or the mod does not appear, the script records the
+reason instead of failing silently: `journalctl -b | grep mpc-sample-sdk` on the
+device (or the serial console) shows the message, and the last failure is also
+in `/run/mpc-sample-sdk-autorun-error`. A wrong firmware hash, an incomplete
+copy or a failed `ac50` restart all land there.
 4. The generated `autorun.sh` checks the app's first 4 KiB, copies the `.so` to
    `/run`, installs an `ac50.service` drop-in with `LD_PRELOAD`, and restarts
    the app.

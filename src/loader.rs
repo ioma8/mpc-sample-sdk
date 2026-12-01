@@ -50,6 +50,10 @@ impl std::error::Error for InstallError {}
 static MODULE: std::sync::OnceLock<std::sync::Mutex<&'static mut dyn Mod>> =
     std::sync::OnceLock::new();
 
+/// Whether a successful install has already run. A second call is a no-op so a
+/// loader mistake cannot overwrite `ORIGINALS` with the patched sites' `None`.
+static INSTALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// The audio-side hooks, copied out of the mod at install.
 ///
 /// Audio callbacks call these function pointers directly instead of taking the
@@ -156,6 +160,9 @@ pub fn find_main() -> usize {
 /// Must run once, from the loader's `.init_array`, before the app's threads
 /// start.  The module must stay alive for the life of the process.
 pub unsafe fn install(module: &'static mut dyn Mod) -> Result<(), InstallError> {
+    if INSTALLED.load(std::sync::atomic::Ordering::Acquire) {
+        return Ok(());
+    }
     let Some(firmware) = Firmware::find() else {
         return Err(InstallError::NotFound);
     };
@@ -175,8 +182,12 @@ pub unsafe fn install(module: &'static mut dyn Mod) -> Result<(), InstallError> 
     let input = module.input();
     let _ = AUDIO.set(hooks);
     let _ = INPUT.set(input);
-    module.on_start();
-    let _ = MODULE.set(std::sync::Mutex::new(module));
+    // Publish before on_start: a callback the mod triggers from its start hook
+    // (a paint, a label assignment) must find the module, not an empty slot.
+    if MODULE.set(std::sync::Mutex::new(module)).is_ok() {
+        let _ = with_mod(Mod::on_start);
+        INSTALLED.store(true, std::sync::atomic::Ordering::Release);
+    }
     Ok(())
 }
 

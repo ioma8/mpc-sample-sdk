@@ -15,7 +15,9 @@
 //! Each entry names one place in the stock app: a hook the SDK patches, a
 //! function the SDK calls, data it reads, or a guard word that proves the image
 //! is the tested firmware. Modules refer to these constants instead of spelling
-//! addresses, so one firmware bump edits one file.
+//! addresses. A firmware bump edits this table, the object-layout constants in
+//! `platform`, the vtable slot indices and the anchors, and the checker's
+//! reported count.
 
 #[cfg(feature = "fw-1-3")]
 mod v1_3;

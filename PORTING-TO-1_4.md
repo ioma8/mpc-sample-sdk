@@ -148,7 +148,7 @@ head -c 4096 "rootfs/usr/bin/MPC Sample" | shasum -a 256 | cut -c1-64
 # 2b1ce171e951c90bf08cf375d7db9065f1782745b07a436bb2d22fdaabba0af0
 python3 scripts/check-firmware-table.py "rootfs/usr/bin/MPC Sample"
 # ok: firmware 1.4 (69 entries match)
-# firmware 1.3: MISMATCH … (63 of 63 differ)
+# firmware 1.3: MISMATCH … (65 of 69 differ)
 ```
 
 A one-word edit to a copy must fail with exit 1 — use it as the negative
@@ -278,10 +278,11 @@ instruction as evidence.
 * `src/firmware.rs`: `Purpose`, `Entry`, the helper constructors, the
   fingerprint list, the profile `mod` selection, and the compile errors for
   "both features" / "neither feature".
-* `src/firmware/v1_3.rs` and `v1_4.rs`: 23 hooks, 20 calls, 20 guards (63
-  fingerprinted instruction words) and 4 data entries (vtables, no word), plus
-  `APP_PROBE_OFFSET` — 67 table entries per profile, same names. The checker's
-  "69 entries match" counts the 65 fingerprinted words and the four data entries.
+* `src/firmware/v1_3.rs` and `v1_4.rs`: 23 hooks, 20 calls, 20 guards and 2
+  vtable anchors (65 fingerprinted instruction words) and 4 data entries
+  (vtables, no word), plus `APP_PROBE_OFFSET` — 69 table entries per profile,
+  same names. The checker's "69 entries match" counts the 65 fingerprinted
+  words and the four data entries.
 * Layout constants are `#[cfg(feature = "fw-1-4")]` pairs in
   `platform/descent.rs` (`PAGE_BINDING`, `STATE_LAYERS_OFFSET`,
   `STATE_PROGRAM`), `platform/page.rs` (chop-controller flag), `platform/pads.rs`

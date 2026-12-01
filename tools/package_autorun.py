@@ -66,7 +66,7 @@ for item in environ:
 lines.extend([
     'if [ -f "$TOP" ]; then mv "$TOP" "$HIDDEN" 2>/dev/null || true; fi',
     "systemctl daemon-reload",
-    "systemctl restart ac50",
+    'systemctl restart ac50 || fail "ac50 did not restart"',
     'if [ -f "$HIDDEN" ]; then',
     '    # The restarted app checks the card before its audio runs; once the audio',
     '    # is running the check is over and the script can go back for the next boot.',

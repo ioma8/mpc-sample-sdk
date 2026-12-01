@@ -26,7 +26,6 @@ ENTRY = re.compile(
     r"|data\((0x[0-9a-fA-F_]+)\)"
 )
 ARRAY = re.compile(r"const (HOOKS|CALLS|GUARDS|ANCHORS): \[Entry; (\d+)\]")
-ARRAY_BODY = re.compile(r"const (HOOKS|CALLS|GUARDS|ANCHORS): \[Entry; \d+\] = \[(.*?)\];", re.S)
 CONST = re.compile(r"const (\w+): Entry = (hook|call|data|probe)\(")
 SLOT = re.compile(
     r"const (SAMPLE_PAGE_VTABLE|PROJECT_SAVE_SCREEN_VTABLE|TEXT_EDITOR_VTABLE|PAINT|TEXT_EDITOR_KEY)"
@@ -127,14 +126,7 @@ def check(binary: bytes, table: Path):
 
 
 def table_names(source: Path):
-    text = source.read_text()
-    consts = {(kind, name) for name, kind in CONST.findall(text)}
-    arrays = {}
-    for name, body in ARRAY_BODY.findall(text):
-        body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
-        body = re.sub(r"//[^\n]*", "", body)
-        arrays[name] = [item.strip() for item in body.split(",") if item.strip()]
-    return consts, arrays
+    return {(kind, name) for name, kind in CONST.findall(source.read_text())}
 
 
 def self_test(root: Path) -> int:
@@ -154,8 +146,8 @@ def self_test(root: Path) -> int:
     # be identical, so an entry added to one table cannot be forgotten in the
     # other.
     first, second = sorted(tables)
-    consts_a, arrays_a = tables[first]
-    consts_b, arrays_b = tables[second]
+    consts_a = tables[first]
+    consts_b = tables[second]
     if consts_a != consts_b:
         failed = True
         print(f"profiles disagree on entries: only {first}: {sorted(consts_a - consts_b)}; "

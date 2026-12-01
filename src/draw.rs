@@ -327,6 +327,17 @@ pub fn repaint_function() -> Option<Repaint> {
 ///
 /// `component` must be a live component on its owning UI thread.
 pub unsafe fn repaint_component(component: usize) {
+    // The pump and a deferred request can hold a component the UI has already
+    // replaced. Refuse a value that is not a live app object of a kind the SDK
+    // paints; the app's repaint would otherwise dereference it.
+    if component == 0 || !image::is_app_object(component) {
+        return;
+    }
+    let known = crate::platform::page::is_sample_page(component)
+        || image::read_pointer(component) == Some(crate::sites::project_save_screen_vtable());
+    if !known {
+        return;
+    }
     // SAFETY: the original is the app's own repaint.
     if let Some(forward) = crate::sites::originals().repaint
         && component != 0
