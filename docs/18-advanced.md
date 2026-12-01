@@ -89,7 +89,7 @@ unsafe { midi::send_note_off(0, 0, 4) };
 let _ = ready;
 ```
 
-`event::replay_button` is in [Buttons](02-buttons.md). `draw::repaint_function`
+`replay_button` is in [Buttons](02-buttons.md). `draw::repaint_function`
 returns the app's own repaint pointer for diagnostics; it should not be stored by
 feature code.
 

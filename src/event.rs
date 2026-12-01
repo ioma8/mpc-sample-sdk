@@ -239,7 +239,7 @@ pub type InputPlanar = fn(&[&[i32]], u32);
 /// touch atomics or other interior-mutable state.  They must never use the
 /// mod's `&mut self` UI state, and they must not block or allocate.  They also
 /// run without a per-thread reentry marker: do not call a hooked app site or
-/// [`crate::loader::with_mod`] from an audio hook.
+/// [`crate::runtime::with_mod`] from an audio hook.
 #[derive(Clone, Copy, Default)]
 pub struct AudioHooks {
     /// Interleaved S32 output is about to be written; a hook may mix into it.
@@ -379,11 +379,6 @@ pub trait Mod: Send + 'static {
     }
 }
 
-/// Whether SHIFT is held, tracked by the SDK from the button hook.
-static SHIFT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
-/// Whether ERASE is held, tracked by the SDK from the button hook.
-static ERASE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
-
 /// The encoder's data target inside a surface object.
 ///
 /// A live 1.4.0.8 button event's surface plus this offset equals the DATA
@@ -397,96 +392,6 @@ pub fn data_target(surface: usize) -> usize {
         return 0;
     }
     surface.checked_add(DATA_TARGET_OFFSET).unwrap_or(0)
-}
-
-/// Whether SHIFT is held right now.
-#[must_use]
-pub fn shift() -> bool {
-    SHIFT.load(core::sync::atomic::Ordering::Acquire)
-}
-
-/// Whether ERASE is held right now.
-#[must_use]
-pub fn erase() -> bool {
-    ERASE.load(core::sync::atomic::Ordering::Acquire)
-}
-
-/// Record the SHIFT state; the button site calls this after the mod decided.
-pub(crate) fn set_shift(held: bool) {
-    SHIFT.store(held, core::sync::atomic::Ordering::Release);
-}
-
-/// Record the ERASE state; the button site calls this after the mod decided.
-pub(crate) fn set_erase(held: bool) {
-    ERASE.store(held, core::sync::atomic::Ordering::Release);
-}
-
-/// The app's own button dispatcher, for a mod that replays an event.
-#[must_use]
-fn buttons_original() -> Option<unsafe extern "C" fn(usize)> {
-    // SAFETY: written once at install.
-    crate::sites::originals().buttons
-}
-
-/// Replay one key press/release on a button event captured on the current page.
-///
-/// Unlike [`replay_button`] this may run in a later callback, for example to
-/// undo a page mode the app changed while a command ran. It first checks that
-/// the event's context still looks like a live app object; the caller must
-/// still ensure the event came from the page that is up now.
-///
-/// Returns false when the event has no context, the context is not a live app
-/// object, or the button hook is missing.
-///
-/// # Safety
-///
-/// `event` must be the first 16 bytes of a button event the app dispatched on
-/// the page that is current now, and this must run on that page's UI thread.
-#[must_use]
-pub unsafe fn replay_button_live(event: &[u8; 16], key: u8) -> bool {
-    let Ok(word) = <[u8; 8]>::try_from(&event[..8]) else {
-        return false;
-    };
-    let Ok(context) = usize::try_from(u64::from_le_bytes(word)) else {
-        return false;
-    };
-    if !crate::image::is_app_object(context) {
-        return false;
-    }
-    // SAFETY: the caller guarantees the event belongs to the current page and
-    // the context check above proved it is still a live app object.
-    unsafe { replay_button(event, key) }
-}
-
-/// Replay one key press/release on a captured button event.
-///
-/// Returns false when no event was captured or the button hook is missing.
-///
-/// # Safety
-///
-/// `event` must be the first 16 bytes of a button event captured during the
-/// current callback, whose context and surface are still live.  Replaying it
-/// later would dereference a stale app object.  A caller that keeps an event
-/// across callbacks must use [`replay_button_live`], which checks the context.
-#[must_use]
-pub unsafe fn replay_button(event: &[u8; 16], key: u8) -> bool {
-    let Some(original) = buttons_original() else {
-        return false;
-    };
-    // A blank event has no context pointer; replaying it would dereference zero.
-    if event[..8] == [0; 8] {
-        return false;
-    }
-    let mut bytes = *event;
-    bytes[8] = key;
-    bytes[9] = 0x7f;
-    // SAFETY: the captured event is the app's own and the original is its own
-    // dispatcher.
-    unsafe { original(bytes.as_ptr() as usize) };
-    bytes[9] = 0;
-    // SAFETY: as above.
-    unsafe { original(bytes.as_ptr() as usize) };
-    true
 }
 
 #[cfg(test)]

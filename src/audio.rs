@@ -595,7 +595,7 @@ pub unsafe extern "C" fn snd_pcm_writei(pcm: usize, buffer: *const i32, size: u6
             // SAFETY: the audio thread updates the peak after each write.
             output_peak_bits: unsafe { G_OUT_PEAK_BITS },
         };
-        if let Some(hook) = crate::loader::audio_hooks().output {
+        if let Some(hook) = crate::runtime::audio_hooks().output {
             hook(samples, &info);
         }
     }
@@ -767,7 +767,7 @@ pub unsafe extern "C" fn snd_pcm_readi(pcm: usize, buffer: *mut i32, size: u64) 
             {
                 let channels = input.channels as usize;
                 let samples = core::slice::from_raw_parts(buffer.cast_const(), frames * channels);
-                if let Some(hook) = crate::loader::audio_hooks().input_interleaved {
+                if let Some(hook) = crate::runtime::audio_hooks().input_interleaved {
                     hook(samples, channels, IN.rate());
                 }
             }
@@ -895,7 +895,7 @@ pub unsafe extern "C" fn snd_pcm_readn(pcm: usize, buffers: *mut *mut i32, size:
         live += 1;
     }
     if live != 0
-        && let Some(hook) = crate::loader::audio_hooks().input_planar
+        && let Some(hook) = crate::runtime::audio_hooks().input_planar
     {
         hook(&planes[..live], IN.rate());
     }

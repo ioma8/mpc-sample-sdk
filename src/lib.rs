@@ -98,18 +98,22 @@ pub mod event;
 mod firmware;
 pub mod hook;
 pub mod image;
+pub(crate) mod input;
 pub mod loader;
 pub mod midi;
 pub mod platform;
 pub mod render;
 mod sites;
+pub(crate) mod runtime;
 pub mod state;
 pub mod task;
 
 pub use event::{
     AudioHooks, ButtonEvent, CcEvent, EncoderEvent, Flow, InputHooks, Mod, NoteEvent, PadAction,
-    PadEvent, PadResponse, PaintEvent, SurfaceEvent, erase, shift,
+    PadEvent, PadResponse, PaintEvent, SurfaceEvent,
 };
+pub use input::held::{erase, shift};
+pub use sites::replay::{replay_button, replay_button_live};
 pub use loader::{InstallError, install};
 pub use sites::{
     paint_ready, project_save_screen_vtable, replace_native_text_editor, save_paint_ready,

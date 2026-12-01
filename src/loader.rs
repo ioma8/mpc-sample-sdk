@@ -4,12 +4,13 @@
 //! A mod does not call any of this itself; it emits the [`crate::export_mod!`]
 //! entry point once and implements [`crate::Mod`].
 
-use core::cell::Cell;
 use core::fmt;
 
-use crate::event::{AudioHooks, InputHooks, Mod};
+use crate::event::Mod;
 use crate::image::{self, Firmware};
 use crate::sites;
+
+pub use crate::runtime::{audio_hooks, input_hooks, with_mod};
 
 /// Why a mod could not be installed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,87 +46,9 @@ impl fmt::Display for InstallError {
 
 impl std::error::Error for InstallError {}
 
-/// The installed mod, if any.  Written once from the constructor, read from the
-/// app's threads. The mutex enforces exclusive access without waiting.
-static MODULE: std::sync::OnceLock<std::sync::Mutex<&'static mut dyn Mod>> =
-    std::sync::OnceLock::new();
-
 /// Whether a successful install has already run. A second call is a no-op so a
 /// loader mistake cannot overwrite `ORIGINALS` with the patched sites' `None`.
 static INSTALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// The audio-side hooks, copied out of the mod at install.
-///
-/// Audio callbacks call these function pointers directly instead of taking the
-/// module mutex, so a slow UI callback (Extract, a file write, a paint) can
-/// never drop an audio block.
-static AUDIO: std::sync::OnceLock<AudioHooks> = std::sync::OnceLock::new();
-/// Independent live-input callbacks.
-static INPUT: std::sync::OnceLock<InputHooks> = std::sync::OnceLock::new();
-
-thread_local! {
-    /// Whether this thread is already inside a mod callback.
-    ///
-    /// A nested callback (paint -> string constructor, audio -> native input)
-    /// must not wait for itself and must not observe a second `&mut`.
-    static IN_CALLBACK: Cell<bool> = const { Cell::new(false) };
-}
-
-/// Resets the per-thread reentry marker even if the callback unwinds.
-struct Reentry;
-
-impl Reentry {
-    fn enter() -> Option<Self> {
-        if IN_CALLBACK.with(Cell::get) {
-            return None;
-        }
-        IN_CALLBACK.with(|flag| flag.set(true));
-        Some(Self)
-    }
-}
-
-impl Drop for Reentry {
-    fn drop(&mut self) {
-        IN_CALLBACK.with(|flag| flag.set(false));
-    }
-}
-
-/// Run `f` with exclusive access to the installed mod from the UI side.
-///
-/// UI callbacks never wait: if another UI callback owns the slot (a native
-/// operation re-entering from a second thread), the event is forwarded
-/// unchanged.  Audio callbacks never take this slot, so there is nothing for a
-/// UI callback to wait for.  A nested callback on the same thread observes
-/// `None`, which prevents reentrant `&mut` aliasing.
-pub fn with_mod<R>(f: impl FnOnce(&mut dyn Mod) -> R) -> Option<R> {
-    dispatch(MODULE.get()?, f)
-}
-
-/// The audio hooks, or the empty set before install.
-#[must_use]
-pub fn audio_hooks() -> AudioHooks {
-    AUDIO.get().copied().unwrap_or_default()
-}
-
-/// The independent live-input callbacks, if installed.
-#[must_use]
-pub fn input_hooks() -> InputHooks {
-    INPUT.get().copied().unwrap_or_default()
-}
-
-/// Run `f` if no other UI callback owns the module.
-fn dispatch<R>(
-    slot: &std::sync::Mutex<&'static mut dyn Mod>,
-    f: impl FnOnce(&mut dyn Mod) -> R,
-) -> Option<R> {
-    let _reentry = Reentry::enter()?;
-    let mut module = match slot.try_lock() {
-        Ok(module) => module,
-        Err(std::sync::TryLockError::WouldBlock) => return None,
-        Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
-    };
-    Some(f(&mut **module))
-}
 
 /// Whether every site word matches the tested firmware.
 #[must_use]
@@ -178,13 +101,10 @@ pub unsafe fn install(module: &'static mut dyn Mod) -> Result<(), InstallError> 
     if !unsafe { sites::install(firmware.base()) } {
         return Err(InstallError::NoHooks);
     }
-    let hooks = module.audio();
-    let input = module.input();
-    let _ = AUDIO.set(hooks);
-    let _ = INPUT.set(input);
+    crate::runtime::set_hooks(module.audio(), module.input());
     // Publish before on_start: a callback the mod triggers from its start hook
     // (a paint, a label assignment) must find the module, not an empty slot.
-    if MODULE.set(std::sync::Mutex::new(module)).is_ok() {
+    if crate::runtime::publish(module) {
         let _ = with_mod(Mod::on_start);
         INSTALLED.store(true, std::sync::atomic::Ordering::Release);
     }
@@ -223,20 +143,8 @@ macro_rules! export_mod {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex, mpsc};
-
-    use super::{dispatch, firmware_ok};
-    use crate::event::Mod;
+    use super::firmware_ok;
     use crate::image::test_memory;
-
-    #[derive(Default)]
-    struct Probe;
-
-    impl Mod for Probe {}
-
-    fn leaked() -> &'static mut dyn Mod {
-        Box::leak(Box::new(Probe))
-    }
 
     /// Fixture bytes for every fingerprint word, laid out at `base`.
     fn tested_image(base: usize) -> Vec<(usize, Vec<u8>)> {
@@ -262,38 +170,5 @@ mod tests {
     #[test]
     fn a_zero_image_is_not_the_firmware() {
         assert!(!firmware_ok(0));
-    }
-
-    #[test]
-    fn reentrant_dispatch_is_refused_instead_of_aliasing() {
-        let slot: Mutex<&'static mut dyn Mod> = Mutex::new(leaked());
-        let outer = dispatch(&slot, |_| {
-            assert!(dispatch(&slot, |_| ()).is_none(), "reentry must see None");
-            7_u8
-        });
-        assert_eq!(outer, Some(7));
-        assert_eq!(dispatch(&slot, |_| 8_u8), Some(8));
-    }
-
-    #[test]
-    fn a_ui_callback_does_not_wait_for_another_ui_callback() {
-        let slot = Arc::new(Mutex::new(leaked()));
-        let (started_tx, started_rx) = mpsc::channel();
-        let (release_tx, release_rx) = mpsc::channel();
-        let holder = {
-            let slot = Arc::clone(&slot);
-            std::thread::spawn(move || {
-                dispatch(&slot, |_| {
-                    started_tx.send(()).expect("started");
-                    release_rx.recv().expect("release");
-                })
-            })
-        };
-        started_rx.recv().expect("UI callback running");
-        // Waiting here would deadlock a native operation called from the first
-        // callback; the second UI callback must be forwarded instead.
-        assert!(dispatch(&slot, |_| ()).is_none());
-        release_tx.send(()).expect("release holder");
-        holder.join().expect("holder");
     }
 }

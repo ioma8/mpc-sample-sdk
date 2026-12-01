@@ -41,7 +41,7 @@ no `unsafe`; only the firmware boundary does.
 | `Selection::read_audio` | renamed `read_current` | it revalidates the selection before and after the copy and returns `AudioReadError::Stale` |
 | `pads::set_layer_active` | now `unsafe` | writes a live native layer and requires exclusive access |
 | `slice::write_markers`, `slice::set_manual` | now `unsafe` | drive the app's native Reset/Insert and binding callbacks |
-| `draw::repaint_component`, `event::replay_button`, `midi::send_note_on`, `midi::send_note_off` | now `unsafe` | take a component, event or input object that must still be live |
+| `draw::repaint_component`, `replay_button`, `midi::send_note_on`, `midi::send_note_off` | now `unsafe` | take a component, event or input object that must still be live |
 | `sites` module | now private | the displaced app functions are no longer public; use the owning module's calls |
 | `Graphics::colour`, `Graphics::rect`, `Graphics::text` | now `unsafe` | the handle must be the live app Graphics on the UI thread |
 | `draw::start_repaint_pump` | now `unsafe` | the supplied function must return a live component on every tick |

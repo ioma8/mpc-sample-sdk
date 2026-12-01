@@ -12,7 +12,9 @@ use crate::event::{
 };
 use crate::hook;
 use crate::image;
-use crate::loader::with_mod;
+use crate::runtime::with_mod;
+
+pub(crate) mod replay;
 use crate::midi::{self, NoteEvent};
 use crate::platform::{control, extract, page, sample, writer};
 
@@ -533,7 +535,7 @@ unsafe extern "C" fn note_on(
         velocity,
     };
     dispatch_pad(
-        crate::loader::input_hooks(),
+        crate::runtime::input_hooks(),
         event,
         |event| decide(|module| module.on_pad(event)),
         || {
@@ -564,7 +566,7 @@ unsafe extern "C" fn surface(surface: usize, code: i32, payload: usize) {
         note: if decoded { raw[1] } else { 0 },
         velocity: if decoded { raw[2] } else { 0 },
     };
-    let flow = crate::loader::input_hooks().surface.map_or_else(
+    let flow = crate::runtime::input_hooks().surface.map_or_else(
         || decide(|module| module.on_surface(event)),
         |handler| handler(event),
     );
@@ -593,7 +595,7 @@ unsafe extern "C" fn note_off(input: usize, source: i32, pad: i32) {
         velocity: 0.0,
     };
     dispatch_pad(
-        crate::loader::input_hooks(),
+        crate::runtime::input_hooks(),
         event,
         |event| decide(|module| module.on_pad(event)),
         || {
@@ -704,18 +706,18 @@ unsafe extern "C" fn buttons(event: usize) -> i32 {
         code,
         value,
         pressed,
-        shift: event::shift(),
-        erase: event::erase(),
+        shift: crate::input::held::shift(),
+        erase: crate::input::held::erase(),
         surface,
     };
     let flow = button_flow(code, pressed, decide(|module| module.on_button(message)));
     // Track the hold state after the mod has seen the event, so it sees the
     // state that was in effect when the key was pressed.
     if code == event::button::SHIFT {
-        event::set_shift(pressed);
+        crate::input::held::set_shift(pressed);
     }
     if code == event::button::ERASE {
-        event::set_erase(pressed);
+        crate::input::held::set_erase(pressed);
     }
     if flow == Flow::Forward {
         // SAFETY: the original is the app's own handler.
@@ -894,7 +896,7 @@ unsafe extern "C" fn note(app: usize, context: usize, event: *mut u8, source: us
     };
     // SAFETY: the site supplies the app's own displaced pitch setter.
     let mut message = unsafe { NoteEvent::new(app, context, storage, source as u64, pitch_off) };
-    let flow = if let Some(handler) = crate::loader::input_hooks().note {
+    let flow = if let Some(handler) = crate::runtime::input_hooks().note {
         handler(&mut message)
     } else {
         decide(|module| module.on_note(&mut message))
