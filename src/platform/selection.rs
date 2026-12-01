@@ -83,28 +83,6 @@ pub fn program(state: usize) -> Option<usize> {
 }
 
 impl Selection {
-    /// Resolve the native control context and program for the visible page.
-    ///
-    /// # Safety
-    /// The selection must be live on the UI thread.
-    #[cfg(feature = "fw-1-4")]
-    #[must_use]
-    pub(crate) unsafe fn trim_control(&self) -> Option<(usize, usize)> {
-        // SAFETY: the caller guarantees the page is live on its UI thread.
-        if !unsafe { self.is_current() } {
-            return None;
-        }
-        let first = image::read_pointer(self.screen.checked_add(0x110)?)?;
-        let second = image::read_pointer(self.screen.checked_add(0x168)?)?;
-        let control = image::read_pointer(first.checked_add(0x50)?)?;
-        if control == 0 || image::read_pointer(second.checked_add(0x20)?)? != control {
-            return None;
-        }
-        if !image::is_app_object(control) {
-            return None;
-        }
-        Some((control, program(self.state)?))
-    }
     /// A selection with the given fields, for tests that never touch the app.
     #[cfg(test)]
     pub(crate) const fn fixture(
@@ -125,7 +103,7 @@ impl Selection {
         }
     }
 
-    /// The screen the selection was read from.
+    /// The live page component.
     #[must_use]
     pub const fn screen(&self) -> usize {
         self.screen
@@ -163,58 +141,16 @@ impl Selection {
 
     /// Set the selected sample's inclusive trim bounds.
     ///
-    /// On 1.3 this writes the page model's trim fields directly, for the case
-    /// where the page has not yet sent a knob event; on 1.4 it goes through the
-    /// native control surface, which also redraws the page. Either way the
-    /// caller should request a repaint after this succeeds.
+    /// Deprecated: use [`crate::platform::trim::apply`], which owns both
+    /// firmware implementations.
     ///
     /// # Safety
     /// The page must remain live and this must run on its owning UI thread.
-    #[cfg(feature = "fw-1-3")]
+    #[deprecated(note = "use platform::trim::apply")]
     #[must_use]
     pub unsafe fn set_trim_bounds(&self, first: u32, last: u32) -> bool {
-        // SAFETY: `self` came from `current`; this also rejects a page whose
-        // selection changed before the write.
-        if !unsafe { self.is_current() } || first > last || last >= self.frames {
-            return false;
-        }
-        let Some(layers) = State::at(self.state).layers() else {
-            return false;
-        };
-        // SAFETY: `self` is current on its UI thread and `write_trim` re-checks
-        // that the layer still holds this exact sample.
-        unsafe { layers.write_trim(self.sample, first, last) }
-    }
-
-    /// Set the selected sample's inclusive trim bounds through the native
-    /// control surface.
-    ///
-    /// 1.4 stores the trim bounds behind the page's control context rather than
-    /// in the page model, so this resolves the context and the selected pad
-    /// first. The caller should request a repaint after this succeeds.
-    ///
-    /// # Safety
-    /// The page must remain live and this must run on its owning UI thread.
-    #[cfg(feature = "fw-1-4")]
-    #[must_use]
-    pub unsafe fn set_trim_bounds(&self, first: u32, last: u32) -> bool {
-        if first > last || last >= self.frames || super::control::original().is_none() {
-            return false;
-        }
-        // SAFETY: `self` is the caller's live selection; this validates it and
-        // resolves the native control context.
-        let Some((control, surface)) = (unsafe { self.trim_control() }) else {
-            return false;
-        };
-        let Some(pad) = super::pads::pad_for_state(surface, self.state) else {
-            return false;
-        };
-        // SAFETY: the control context, surface and pad were validated against
-        // the live page; `set_trim` resets start before changing the end.
-        unsafe {
-            super::control::set_trim(control, surface, pad, first, last.saturating_add(1));
-        }
-        true
+        // SAFETY: forwarded from this function's caller.
+        unsafe { super::trim::apply(self, first, last) }
     }
 
     /// Whether this exact source is still the selected, visible Sample page.

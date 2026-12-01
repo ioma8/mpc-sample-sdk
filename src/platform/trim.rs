@@ -9,7 +9,13 @@ use std::fs::File;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 
+use crate::platform::selection::Selection;
 use crate::platform::wav::{self, Encoding};
+
+#[cfg(feature = "fw-1-3")]
+mod v1_3;
+#[cfg(feature = "fw-1-4")]
+mod v1_4;
 
 /// Bytes read per block; one read per frame froze the UI thread on long samples.
 const BLOCK_BYTES: usize = 16_384;
@@ -47,6 +53,28 @@ pub struct Edges {
     pub first: u32,
     /// Last frame above the threshold.
     pub last: u32,
+}
+
+/// Set the selected sample's inclusive trim bounds.
+///
+/// The 1.3 page model and the 1.4 control surface store the bounds differently;
+/// both implementations live in this module so a caller does not branch.
+///
+/// # Safety
+///
+/// The selection must be current and live on its owning UI thread.
+#[must_use]
+pub(crate) unsafe fn apply(selection: &Selection, first: u32, last: u32) -> bool {
+    #[cfg(feature = "fw-1-3")]
+    {
+        // SAFETY: the caller's contract.
+        unsafe { v1_3::apply(selection, first, last) }
+    }
+    #[cfg(feature = "fw-1-4")]
+    {
+        // SAFETY: the caller's contract.
+        unsafe { v1_4::apply(selection, first, last) }
+    }
 }
 
 /// Find the audible bounds of `path`, scanning `frames` interleaved frames.
