@@ -15,11 +15,9 @@ unsafe fn trim_control(selection: &Selection) -> Option<(usize, usize)> {
         return None;
     }
     let first = image::read_pointer(selection.screen().checked_add(0x110)?)?;
-    let second = image::read_pointer(
-        selection
-            .screen()
-            .checked_add(crate::firmware::layout::SCREEN_CHOP_BINDING)?,
-    )?;
+    // The trim chain's second connector is at `+0x168` on both builds; it is
+    // not the 1.4 chop binding (`layout::SCREEN_CHOP_BINDING` is `+0x1a8`).
+    let second = image::read_pointer(selection.screen().checked_add(0x168)?)?;
     let control = image::read_pointer(first.checked_add(0x50)?)?;
     if control == 0 || image::read_pointer(second.checked_add(0x20)?)? != control {
         return None;
