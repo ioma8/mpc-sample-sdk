@@ -76,4 +76,3 @@ struct NativeKeyPress {
     modifiers: u32,
     text_character: u32,
 }
-

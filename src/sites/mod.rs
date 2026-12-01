@@ -458,7 +458,6 @@ unsafe extern "C" fn str_assign(dest: usize, text: *const u8) {
     }
 }
 
-
 /// The app's writer: hand the block to the substitute.
 ///
 /// # Safety

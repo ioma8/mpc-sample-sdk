@@ -45,8 +45,7 @@ impl Graphics {
         self.handle
     }
 
-    
-/// Set the fill colour.
+    /// Set the fill colour.
     ///
     /// # Safety
     /// The graphics object must be live on the UI thread and the firmware initialized.
@@ -414,7 +413,8 @@ pub unsafe fn repaint_component(component: usize) {
         return;
     }
     let known = crate::platform::page::is_sample_page(component)
-        || image::read_pointer(component) == Some(crate::platform::page::project_save_screen_vtable());
+        || image::read_pointer(component)
+            == Some(crate::platform::page::project_save_screen_vtable());
     if !known {
         return;
     }

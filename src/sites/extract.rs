@@ -210,4 +210,3 @@ unsafe fn run_command(
     operation.wrote.store(wrote, Ordering::Release);
     status
 }
-

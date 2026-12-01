@@ -18,17 +18,9 @@ pub(crate) use v1_4::*;
 #[cfg(test)]
 mod tests {
     #[cfg(feature = "fw-1-3")]
-    const EXPECTED: &[(usize, usize)] = &[
-        (0x178, 0x180),
-        (0x22e8, 0x2310),
-        (0x2808, 0x2810),
-    ];
+    const EXPECTED: &[(usize, usize)] = &[(0x178, 0x180), (0x22e8, 0x2310), (0x2808, 0x2810)];
     #[cfg(feature = "fw-1-4")]
-    const EXPECTED: &[(usize, usize)] = &[
-        (0x1b8, 0x1c0),
-        (0x23a8, 0x23d0),
-        (0x28b0, 0x28b8),
-    ];
+    const EXPECTED: &[(usize, usize)] = &[(0x1b8, 0x1c0), (0x23a8, 0x23d0), (0x28b0, 0x28b8)];
 
     /// The profile's layout is pinned here so copying one table into the other
     /// fails a test instead of silently reading the wrong field.

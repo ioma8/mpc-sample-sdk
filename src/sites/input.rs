@@ -378,5 +378,4 @@ mod tests {
         );
         assert_eq!(ORDER.load(Ordering::Acquire), 2);
     }
-
 }

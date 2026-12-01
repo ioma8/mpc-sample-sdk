@@ -86,7 +86,6 @@ fn chop_controller_enabled(screen: usize) -> bool {
         && flag[0] & 1 != 0
 }
 
-
 /// Address of the loaded app's native Project Save name screen vtable.
 ///
 /// The vtable moves between firmware builds. A mod that recognises the dialog

@@ -103,8 +103,8 @@ pub mod loader;
 pub mod midi;
 pub mod platform;
 pub mod render;
-mod sites;
 pub(crate) mod runtime;
+mod sites;
 pub mod state;
 pub mod task;
 
@@ -113,8 +113,8 @@ pub use event::{
     PadEvent, PadResponse, PaintEvent, SurfaceEvent,
 };
 pub use input::held::{erase, shift};
-pub use sites::replay::{replay_button, replay_button_live};
 pub use loader::{InstallError, install};
 pub use platform::page::project_save_screen_vtable;
 pub use platform::text::{replace_native_text_editor, text_editor_vtable};
 pub use sites::paint::{paint_ready, save_paint_ready};
+pub use sites::replay::{replay_button, replay_button_live};

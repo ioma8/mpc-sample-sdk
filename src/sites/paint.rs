@@ -37,7 +37,6 @@ pub fn save_paint_ready() -> bool {
     SAVE_PAINT_READY.load(Ordering::Acquire)
 }
 
-
 /// The app's paint, displaced by the SDK.
 static mut ORIGINAL_PAINT: Option<unsafe extern "C" fn(usize, usize)> = None;
 static mut ORIGINAL_PROJECT_SAVE_PAINT: Option<unsafe extern "C" fn(usize, usize)> = None;
@@ -191,9 +190,10 @@ pub(super) fn install_project_save_paint(base: usize) -> bool {
     };
     // SAFETY: `original` is the app's own paint, displaced above.
     unsafe {
-        ORIGINAL_PROJECT_SAVE_PAINT =
-            Some(core::mem::transmute::<usize, unsafe extern "C" fn(usize, usize)>(original));
+        ORIGINAL_PROJECT_SAVE_PAINT = Some(core::mem::transmute::<
+            usize,
+            unsafe extern "C" fn(usize, usize),
+        >(original));
     }
     true
 }
-

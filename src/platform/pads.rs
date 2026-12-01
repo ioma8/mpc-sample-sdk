@@ -295,9 +295,7 @@ unsafe fn set_active_layer(layer: usize, active: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        MAX_PADS, PAD_STATES, SURFACE_PADS, has_room, sample_for_pad, surface_pad_table,
-    };
+    use super::{MAX_PADS, PAD_STATES, SURFACE_PADS, has_room, sample_for_pad, surface_pad_table};
 
     #[test]
     fn an_unknown_program_has_no_proven_room() {
