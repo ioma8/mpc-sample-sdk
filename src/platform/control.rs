@@ -6,6 +6,7 @@
 
 use crate::image;
 use core::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::OnceLock;
 
 /// Firmware operation for clearing a pad.
 pub const PAD_CLEAR: i32 = 0x40d;
@@ -17,8 +18,8 @@ pub const TRIM_END: i32 = 0x466;
 /// The app's control setter, as the page's knobs call it.
 pub type SetControl = unsafe extern "C" fn(usize, usize, i32, i32, f32) -> usize;
 
-/// The setter the SDK displaced.
-static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
+/// The setter the SDK displaced, recorded once at install.
+static ORIGINAL: OnceLock<SetControl> = OnceLock::new();
 /// The control context that came with the surface.
 static CONTROL: AtomicUsize = AtomicUsize::new(0);
 
@@ -28,14 +29,11 @@ pub static g_surface: AtomicUsize = AtomicUsize::new(0);
 
 /// Record the displaced setter, at install time.
 ///
-/// # Safety
-///
-/// Called once, before the hook can run.
-pub(crate) unsafe fn record(original: Option<SetControl>) {
-    ORIGINAL.store(
-        original.map_or(0, |setter| setter as usize),
-        Ordering::Release,
-    );
+/// Called once, before the hook can run; a second call is ignored.
+pub(crate) fn record(original: Option<SetControl>) {
+    if let Some(original) = original {
+        let _ = ORIGINAL.set(original);
+    }
 }
 
 /// The app's setter, as a hook: learn the live surface, then pass the call on.
@@ -80,9 +78,7 @@ pub fn control() -> usize {
 /// The displaced setter, if the site was installed.
 #[must_use]
 pub fn original() -> Option<SetControl> {
-    let address = ORIGINAL.load(Ordering::Acquire);
-    // SAFETY: record requires the matching native setter signature.
-    (address != 0).then(|| unsafe { core::mem::transmute::<usize, SetControl>(address) })
+    ORIGINAL.get().copied()
 }
 
 /// Clear a pad through the native control surface.

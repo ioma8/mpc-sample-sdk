@@ -173,17 +173,17 @@ pub(crate) unsafe fn install(base: usize) -> bool {
     if originals().note_off.is_some() {
         NOTE_OFF_OK.store(true, Ordering::Release);
     }
-    // SAFETY: the trampolines are the app's own functions.
-    unsafe {
-        extract::record(originals().extract_ctor, originals().extract_exec);
-        extract::record_free_pad(originals().extract_free_pad);
-        control::record(originals().control);
-    }
+    // The trampolines are the app's own functions; each service records the
+    // ones it needs instead of reaching back into this module.
+    extract::record(originals().extract_ctor, originals().extract_exec);
+    extract::record_free_pad(originals().extract_free_pad);
+    control::record(originals().control);
     sample::set_lifecycle_ready(
         originals().sample_service.is_some()
             && originals().sample_service_dtor.is_some()
             && originals().sample_service_delete.is_some(),
     );
+    crate::platform::lighting::record_forward(originals().lighting);
     crate::platform::lighting::set_lifecycle_ready(
         originals().lighting.is_some()
             && originals().lighting_dtor.is_some()

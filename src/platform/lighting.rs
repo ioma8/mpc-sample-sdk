@@ -14,11 +14,16 @@
 //! 7 bits per channel.
 
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::OnceLock;
 
 /// No override is installed for this pad.
 const NONE: u64 = u64::MAX;
 /// The AC50 has sixteen pads.
 pub const PADS: usize = 16;
+/// The app's per-pad lighting callback.
+pub(crate) type LightingFn = unsafe extern "C" fn(usize, *mut u64, u8);
+/// The callback displaced from the lighting site, recorded at install.
+static FORWARD: OnceLock<LightingFn> = OnceLock::new();
 /// Pads whose colour is replaced (`RGB | brightness_float << 32`).
 static OVERRIDES: [AtomicU64; PADS] = [const { AtomicU64::new(NONE) }; PADS];
 /// The last sender object seen by the native sender.
@@ -239,10 +244,18 @@ pub(crate) fn override_light(pad: u8) -> Option<u64> {
     (value != NONE).then_some(value)
 }
 
+/// Record the displaced lighting callback, at install time.
+///
+/// Called once, before the hook can run; a second call is ignored.
+pub(crate) fn record_forward(forward: Option<LightingFn>) {
+    if let Some(forward) = forward {
+        let _ = FORWARD.set(forward);
+    }
+}
+
 /// Send one already-packed `PadLight` through the original callback.
 fn forward_light(sender: usize, light: u64, pad: u8) -> bool {
-    // SAFETY: site 17 is the installed lighting callback.
-    let Some(forward) = crate::sites::originals().lighting else {
+    let Some(forward) = FORWARD.get().copied() else {
         return false;
     };
     let mut light = light;

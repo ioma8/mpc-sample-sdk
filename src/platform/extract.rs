@@ -11,7 +11,7 @@
 
 use core::ffi::CStr;
 use core::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 
 use crate::image;
 use crate::platform::pads;
@@ -180,37 +180,35 @@ pub(crate) type Constructor =
 /// The app's own command method.
 pub(crate) type Command = unsafe extern "C" fn(usize) -> i32;
 
-/// The app's own command constructor.
-static mut ORIGINAL_CTOR: Option<Constructor> = None;
-/// The app's own command method.
-static mut ORIGINAL_EXEC: Option<Command> = None;
+/// The app's own command constructor, recorded once at install.
+static ORIGINAL_CTOR: OnceLock<Constructor> = OnceLock::new();
+/// The app's own command method, recorded once at install.
+static ORIGINAL_EXEC: OnceLock<Command> = OnceLock::new();
 /// The app's first-free-pad finder, temporarily redirected for a seeded Extract.
-static mut ORIGINAL_FREE_PAD: Option<unsafe extern "C" fn(usize) -> u64> = None;
+static ORIGINAL_FREE_PAD: OnceLock<unsafe extern "C" fn(usize) -> u64> = OnceLock::new();
 // Native names are process-lived because the firmware may retain them. Key by
 // content rather than address, and do not impose an arbitrary lifetime limit.
 static NAMES: Mutex<Vec<(&'static CStr, Box<u64>)>> = Mutex::new(Vec::new());
 
 /// Record the displaced command hooks, at install time.
 ///
-/// # Safety
-///
-/// Called once, before the hooks can run.
-pub(crate) unsafe fn record(constructor: Option<Constructor>, execute: Option<Command>) {
-    // SAFETY: the caller's contract.
-    unsafe {
-        ORIGINAL_CTOR = constructor;
-        ORIGINAL_EXEC = execute;
+/// Called once, before the hooks can run; a second call is ignored.
+pub(crate) fn record(constructor: Option<Constructor>, execute: Option<Command>) {
+    if let Some(constructor) = constructor {
+        let _ = ORIGINAL_CTOR.set(constructor);
+    }
+    if let Some(execute) = execute {
+        let _ = ORIGINAL_EXEC.set(execute);
     }
 }
 
 /// Record the displaced first-free-pad finder, at install time.
 ///
-/// # Safety
-///
-/// Called once, before the hook can run.
-pub(crate) unsafe fn record_free_pad(free_pad: Option<unsafe extern "C" fn(usize) -> u64>) {
-    // SAFETY: the caller's contract.
-    unsafe { ORIGINAL_FREE_PAD = free_pad };
+/// Called once, before the hook can run; a second call is ignored.
+pub(crate) fn record_free_pad(free_pad: Option<unsafe extern "C" fn(usize) -> u64>) {
+    if let Some(free_pad) = free_pad {
+        let _ = ORIGINAL_FREE_PAD.set(free_pad);
+    }
 }
 
 /// The native first-free-pad finder. A seeded Generated Extract temporarily
@@ -229,8 +227,7 @@ pub(crate) unsafe extern "C" fn free_pad_entry(program: usize) -> u64 {
         #[cfg(feature = "fw-1-3")]
         return u64::from(index);
     }
-    // SAFETY: recorded before the firmware hook was committed.
-    match unsafe { *core::ptr::addr_of!(ORIGINAL_FREE_PAD) } {
+    match ORIGINAL_FREE_PAD.get().copied() {
         // SAFETY: the app supplied its live program object.
         Some(find) => unsafe { find(program) },
         None => 0,
@@ -286,8 +283,7 @@ pub(crate) unsafe extern "C" fn ctor_entry(
         chosen = operation.arm.name;
         lock(&operation.commands).push(command);
     }
-    // SAFETY: the static is the app's own constructor.
-    if let Some(forward) = unsafe { *core::ptr::addr_of!(ORIGINAL_CTOR) } {
+    if let Some(forward) = ORIGINAL_CTOR.get().copied() {
         // SAFETY: the app's own call.
         unsafe {
             forward(
@@ -313,8 +309,7 @@ pub(crate) unsafe extern "C" fn ctor_entry(
 #[must_use]
 pub(crate) unsafe extern "C" fn exec_entry(command: usize) -> i32 {
     let operation = snapshot().filter(|operation| lock(&operation.commands).contains(&command));
-    // SAFETY: recorded before the hooks are installed.
-    let execute = unsafe { *core::ptr::addr_of!(ORIGINAL_EXEC) };
+    let execute = ORIGINAL_EXEC.get().copied();
     let Some(operation) = operation else {
         return forward_execute(command, execute);
     };
