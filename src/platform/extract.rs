@@ -11,16 +11,11 @@
 
 use core::ffi::CStr;
 use core::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use crate::image;
 use crate::platform::pads;
-use crate::platform::writer;
 
-/// Where the command's settings object keeps the range start.
-const RANGE_START: usize = 0x78;
-/// Where it keeps the range end.
-const RANGE_END: usize = 0xd0;
 /// The app's Extract handler.
 const EXTRACT_HANDLER: usize = crate::firmware::EXTRACT_HANDLER.offset;
 /// `juce::String(const char *)`.
@@ -111,36 +106,102 @@ impl std::error::Error for ExtractError {}
 
 /// One armed extraction, as the hooks see it.
 #[derive(Clone, Debug, Default)]
-struct Arm {
-    buffer: Option<Arc<[f32]>>,
-    channels: u32,
-    start: u32,
-    end: u32,
-    name: usize,
-    destination: i32,
+pub(crate) struct Arm {
+    pub(crate) buffer: Option<Arc<[f32]>>,
+    pub(crate) channels: u32,
+    pub(crate) start: u32,
+    pub(crate) end: u32,
+    pub(crate) name: usize,
+    pub(crate) destination: i32,
 }
 
-struct Operation {
-    arm: Arm,
-    source: usize,
-    commands: Mutex<Vec<usize>>,
-    executing: AtomicBool,
-    finished: AtomicBool,
-    wrote: AtomicBool,
+pub(crate) struct Operation {
+    pub(crate) arm: Arm,
+    pub(crate) source: usize,
+    pub(crate) commands: Mutex<Vec<usize>>,
+    pub(crate) executing: AtomicBool,
+    pub(crate) finished: AtomicBool,
+    pub(crate) wrote: AtomicBool,
     /// Guards the `finished` transition so a waiter cannot miss its wake-up.
     done: Mutex<()>,
     settled: Condvar,
 }
 
 impl Operation {
+    /// An operation for one request; the hooks fill in the rest as they run.
+    pub(crate) fn new(arm: Arm, source: usize) -> Self {
+        Self {
+            arm,
+            source,
+            commands: Mutex::new(Vec::new()),
+            executing: AtomicBool::new(false),
+            finished: AtomicBool::new(false),
+            wrote: AtomicBool::new(false),
+            done: Mutex::new(()),
+            settled: Condvar::new(),
+        }
+    }
+
     /// Mark the native command as returned and wake anyone waiting for it.
-    fn complete(&self) {
+    pub(crate) fn complete(&self) {
         let _guard = lock(&self.done);
         self.finished.store(true, Ordering::Release);
         self.settled.notify_all();
     }
 }
+
 static OPERATION: Mutex<Option<Arc<Operation>>> = Mutex::new(None);
+
+/// Publish one armed operation to the hooks.
+pub(crate) fn begin(operation: &Arc<Operation>) {
+    *lock(&OPERATION) = Some(Arc::clone(operation));
+}
+
+/// Clear the operation once no constructed command still needs it.
+pub(crate) fn release(operation: &Arc<Operation>) {
+    if operation.finished.load(Ordering::Acquire) || lock(&operation.commands).is_empty() {
+        *lock(&OPERATION) = None;
+    }
+}
+
+/// Whether an operation is still live.
+pub(crate) fn busy() -> bool {
+    lock(&OPERATION)
+        .as_ref()
+        .is_some_and(|operation| !operation.finished.load(Ordering::Acquire))
+}
+
+/// The operation the hooks should arm, if any.
+pub(crate) fn snapshot() -> Option<Arc<Operation>> {
+    lock(&OPERATION).clone()
+}
+
+/// Wait until a constructed command reports its native execution returned.
+pub(crate) fn wait_for_completion(operation: &Operation) {
+    if lock(&operation.commands).is_empty() {
+        return;
+    }
+    let mut guard = lock(&operation.done);
+    while !operation.finished.load(Ordering::Acquire) {
+        guard = operation
+            .settled
+            .wait(guard)
+            .unwrap_or_else(PoisonError::into_inner);
+    }
+}
+
+/// Match the rendered audio to the channel count the native writer expects.
+pub(crate) fn writer_audio(audio: &[f32], input_channels: u32, output_channels: u16) -> Arc<[f32]> {
+    match (input_channels, output_channels) {
+        (1, 2) => audio.iter().flat_map(|sample| [*sample, *sample]).collect(),
+        (2, 1) => audio
+            .chunks_exact(2)
+            .map(|pair| (pair[0] + pair[1]) * 0.5)
+            .collect(),
+        _ => Arc::from(audio),
+    }
+}
+
 /// Whether an extraction is in flight: set from the moment a request is accepted
 /// until it returns, on any thread.
 static IN_FLIGHT: AtomicBool = AtomicBool::new(false);
@@ -168,8 +229,6 @@ impl Drop for Flight {
 pub fn in_flight() -> bool {
     IN_FLIGHT.load(Ordering::Acquire)
 }
-static EXECUTION: Mutex<()> = Mutex::new(());
-
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -180,59 +239,9 @@ pub(crate) type Constructor =
 /// The app's own command method.
 pub(crate) type Command = unsafe extern "C" fn(usize) -> i32;
 
-/// The app's own command constructor, recorded once at install.
-static ORIGINAL_CTOR: OnceLock<Constructor> = OnceLock::new();
-/// The app's own command method, recorded once at install.
-static ORIGINAL_EXEC: OnceLock<Command> = OnceLock::new();
-/// The app's first-free-pad finder, temporarily redirected for a seeded Extract.
-static ORIGINAL_FREE_PAD: OnceLock<unsafe extern "C" fn(usize) -> u64> = OnceLock::new();
 // Native names are process-lived because the firmware may retain them. Key by
 // content rather than address, and do not impose an arbitrary lifetime limit.
 static NAMES: Mutex<Vec<(&'static CStr, Box<u64>)>> = Mutex::new(Vec::new());
-
-/// Record the displaced command hooks, at install time.
-///
-/// Called once, before the hooks can run; a second call is ignored.
-pub(crate) fn record(constructor: Option<Constructor>, execute: Option<Command>) {
-    if let Some(constructor) = constructor {
-        let _ = ORIGINAL_CTOR.set(constructor);
-    }
-    if let Some(execute) = execute {
-        let _ = ORIGINAL_EXEC.set(execute);
-    }
-}
-
-/// Record the displaced first-free-pad finder, at install time.
-///
-/// Called once, before the hook can run; a second call is ignored.
-pub(crate) fn record_free_pad(free_pad: Option<unsafe extern "C" fn(usize) -> u64>) {
-    if let Some(free_pad) = free_pad {
-        let _ = ORIGINAL_FREE_PAD.set(free_pad);
-    }
-}
-
-/// The native first-free-pad finder. A seeded Generated Extract temporarily
-/// occupies its requested output pad with the silent source; route the native
-/// handler to that same pad so it does not leave a second source copy behind.
-///
-/// # Safety
-///
-/// The app calls this with its own live program.
-pub(crate) unsafe extern "C" fn free_pad_entry(program: usize) -> u64 {
-    if let Some(destination) = super::seed::first_free_override(program)
-        && let Ok(index) = u32::try_from(destination)
-    {
-        #[cfg(feature = "fw-1-4")]
-        return u64::from(index) | (1_u64 << 32);
-        #[cfg(feature = "fw-1-3")]
-        return u64::from(index);
-    }
-    match ORIGINAL_FREE_PAD.get().copied() {
-        // SAFETY: the app supplied its live program object.
-        Some(find) => unsafe { find(program) },
-        None => 0,
-    }
-}
 
 /// The name object for `text`, building it once.
 unsafe fn name_object(text: &'static CStr) -> usize {
@@ -253,204 +262,6 @@ unsafe fn name_object(text: &'static CStr) -> usize {
     let pointer = std::ptr::from_ref(object.as_ref()) as usize;
     names.push((text, object));
     pointer
-}
-
-fn snapshot() -> Option<Arc<Operation>> {
-    lock(&OPERATION).clone()
-}
-
-/// The slice command's constructor: rename it and remember the command.
-///
-/// # Safety
-///
-/// The app calls this with its own arguments.
-pub(crate) unsafe extern "C" fn ctor_entry(
-    command: usize,
-    name: usize,
-    destination: usize,
-    settings: usize,
-    pad_state: usize,
-    project: usize,
-    extra1: usize,
-    extra2: usize,
-    extra3: usize,
-) {
-    let operation = snapshot();
-    let mut chosen = name;
-    if let Some(operation) = operation
-        && pad_state == operation.source
-    {
-        chosen = operation.arm.name;
-        lock(&operation.commands).push(command);
-    }
-    if let Some(forward) = ORIGINAL_CTOR.get().copied() {
-        // SAFETY: the app's own call.
-        unsafe {
-            forward(
-                command,
-                chosen,
-                i32::try_from(destination).unwrap_or(0),
-                settings,
-                pad_state,
-                project,
-                extra1,
-                extra2,
-                extra3,
-            );
-        }
-    }
-}
-
-/// The slice command's execute: run it with the armed buffer, if any.
-///
-/// # Safety
-///
-/// The app calls this with its own command.
-#[must_use]
-pub(crate) unsafe extern "C" fn exec_entry(command: usize) -> i32 {
-    let operation = snapshot().filter(|operation| lock(&operation.commands).contains(&command));
-    let execute = ORIGINAL_EXEC.get().copied();
-    let Some(operation) = operation else {
-        return forward_execute(command, execute);
-    };
-    if operation.executing.swap(true, Ordering::AcqRel) {
-        // The first invocation owns completion; a nested invocation must not
-        // release resources while that invocation is still live.
-        return forward_execute(command, execute);
-    }
-    let Ok(_guard) = EXECUTION.try_lock() else {
-        // A different operation owns the writer. Forward this command unchanged,
-        // and report completion only after its native execution returns.
-        let status = forward_execute(command, execute);
-        operation.complete();
-        return status;
-    };
-    // SAFETY: command and method belong to this native hook invocation.
-    let status = unsafe { run_command(command, &operation, execute) };
-    operation.complete();
-    status
-}
-
-/// Forward one command to the app's own execute method unchanged.
-fn forward_execute(command: usize, execute: Option<unsafe extern "C" fn(usize) -> i32>) -> i32 {
-    match execute {
-        // SAFETY: the caller supplies the app's own command and method.
-        Some(execute) => unsafe { execute(command) },
-        None => -1,
-    }
-}
-
-/// Run one armed command, patching its range for the duration of the call.
-///
-/// # Safety
-///
-/// `command` must be the app's command and `execute` its displaced method.
-unsafe fn run_command(
-    command: usize,
-    operation: &Operation,
-    execute: Option<unsafe extern "C" fn(usize) -> i32>,
-) -> i32 {
-    let arm = &operation.arm;
-    // Arm one operation-scoped plan.  Re-arming replaces the slot atomically, so
-    // a stale plan cannot leak into this command.
-    let arm_id = if let Some(audio) = &arm.buffer {
-        writer::arm_owned(
-            Arc::clone(audio),
-            (arm.end - arm.start) as usize,
-            arm.channels as usize,
-        )
-    } else {
-        writer::clear();
-        None
-    };
-    // The constructor stores the settings object by pointer; the execute method
-    // is what copies its range into the slice command.
-    let Some(settings) = read_u64(command + 0x60)
-        .and_then(|value| usize::try_from(value).ok())
-        .filter(|value| *value != 0)
-    else {
-        if let Some(id) = arm_id {
-            writer::clear_if(id);
-        }
-        return -1;
-    };
-    let mut patches = vec![
-        (settings + RANGE_START, u64::from(arm.start)),
-        (settings + RANGE_END, u64::from(arm.end)),
-    ];
-    if arm.destination >= 0 {
-        patches.push((command + 0x58, u64::try_from(arm.destination).unwrap_or(0)));
-    }
-    let Some(originals) = patches
-        .iter()
-        .map(|(address, _)| read_u64(*address))
-        .collect::<Option<Vec<_>>>()
-    else {
-        if let Some(id) = arm_id {
-            writer::clear_if(id);
-        }
-        return -1;
-    };
-    for (index, &(address, value)) in patches.iter().enumerate() {
-        if !write_u64(address, value) {
-            for ((address, _), original) in patches[..=index].iter().zip(&originals) {
-                let _ = write_u64(*address, *original);
-            }
-            if let Some(id) = arm_id {
-                writer::clear_if(id);
-            }
-            return -1;
-        }
-    }
-    let status = match execute {
-        // SAFETY: the app's own method.
-        Some(execute) => unsafe { execute(command) },
-        None => -1,
-    };
-    let restored = patches
-        .iter()
-        .zip(originals)
-        .fold(true, |ok, ((address, _), original)| {
-            write_u64(*address, original) && ok
-        });
-    if !restored {
-        if let Some(id) = arm_id {
-            writer::clear_if(id);
-        }
-        return -1;
-    }
-    // The native writer consumes each descriptor synchronously on this thread.
-    // Once execute returns, sleeping here cannot advance its substitution plan.
-    let wrote = match arm_id {
-        None => arm.buffer.is_none(),
-        Some(id) => writer::finish(id),
-    };
-    operation.wrote.store(wrote, Ordering::Release);
-    status
-}
-
-/// Read eight bytes.
-fn read_u64(address: usize) -> Option<u64> {
-    let mut buffer = [0_u8; 8];
-    image::read(address, &mut buffer).then(|| u64::from_le_bytes(buffer))
-}
-
-/// Write eight bytes.
-fn write_u64(address: usize, value: u64) -> bool {
-    // SAFETY: callers only patch fields of their live native command.
-    unsafe { image::write(address, &value.to_le_bytes()) }
-}
-
-/// Match the rendered audio to the channel count the native writer expects.
-fn writer_audio(audio: &[f32], input_channels: u32, output_channels: u16) -> Arc<[f32]> {
-    match (input_channels, output_channels) {
-        (1, 2) => audio.iter().flat_map(|sample| [*sample, *sample]).collect(),
-        (2, 1) => audio
-            .chunks_exact(2)
-            .map(|pair| (pair[0] + pair[1]) * 0.5)
-            .collect(),
-        _ => Arc::from(audio),
-    }
 }
 
 /// Run one native Extract.
@@ -483,20 +294,6 @@ pub unsafe fn run(source: Source<'_>) -> Result<Extracted, ExtractError> {
     }
 }
 
-/// Keep borrowed native state alive until a constructed command returns.
-fn wait_for_completion(operation: &Operation) {
-    if lock(&operation.commands).is_empty() {
-        return;
-    }
-    let mut guard = lock(&operation.done);
-    while !operation.finished.load(Ordering::Acquire) {
-        guard = operation
-            .settled
-            .wait(guard)
-            .unwrap_or_else(PoisonError::into_inner);
-    }
-}
-
 unsafe fn run_inner(request: &Request<'_>, borrowed: bool) -> Result<Extracted, ExtractError> {
     if request.screen == 0
         || request.start >= request.end
@@ -511,10 +308,7 @@ unsafe fn run_inner(request: &Request<'_>, borrowed: bool) -> Result<Extracted, 
     {
         return Err(ExtractError::Invalid);
     }
-    if lock(&OPERATION)
-        .as_ref()
-        .is_some_and(|operation| !operation.finished.load(Ordering::Acquire))
-    {
+    if busy() {
         return Err(ExtractError::NotApplied);
     }
     let Some(program) = super::descent::State::at(request.state).program() else {
@@ -546,8 +340,8 @@ unsafe fn run_inner(request: &Request<'_>, borrowed: bool) -> Result<Extracted, 
         .and_then(|pad| pads::program_sample(program, pad));
     // SAFETY: native string construction follows run's firmware/thread contract.
     let name = unsafe { name_object(request.name) };
-    let operation = Arc::new(Operation {
-        arm: Arm {
+    let operation = Arc::new(Operation::new(
+        Arm {
             buffer: request
                 .buffer
                 .map(|audio| writer_audio(audio, request.channels, native_channels as u16)),
@@ -557,15 +351,9 @@ unsafe fn run_inner(request: &Request<'_>, borrowed: bool) -> Result<Extracted, 
             name,
             destination: request.destination.unwrap_or(-1),
         },
-        source: request.state,
-        commands: Mutex::new(Vec::new()),
-        executing: AtomicBool::new(false),
-        finished: AtomicBool::new(false),
-        wrote: AtomicBool::new(false),
-        done: Mutex::new(()),
-        settled: Condvar::new(),
-    });
-    *lock(&OPERATION) = Some(Arc::clone(&operation));
+        request.state,
+    ));
+    begin(&operation);
     // SAFETY: the caller guarantees the live native page and validated firmware.
     unsafe {
         let handler: unsafe extern "C" fn(usize) =
@@ -596,9 +384,7 @@ unsafe fn run_inner(request: &Request<'_>, borrowed: bool) -> Result<Extracted, 
     let finished = operation.finished.load(Ordering::Acquire);
     // A constructed command that is still running retains its audio and blocks
     // another operation until it reports completion.
-    if finished || lock(&operation.commands).is_empty() {
-        *lock(&OPERATION) = None;
-    }
+    release(&operation);
     let wrote = operation.wrote.load(Ordering::Acquire);
     if assigned && wrote && finished {
         Ok(Extracted {
@@ -662,10 +448,7 @@ unsafe fn run_generated(request: &Generated<'_>) -> Result<Extracted, ExtractErr
 unsafe fn run_seeded(request: &Request<'_>) -> Result<Extracted, ExtractError> {
     let destination = request.destination.ok_or(ExtractError::Invalid)?;
     let _flight = Flight::enter()?;
-    if lock(&OPERATION)
-        .as_ref()
-        .is_some_and(|operation| !operation.finished.load(Ordering::Acquire))
-    {
+    if busy() {
         return Err(ExtractError::NotApplied);
     }
     let Some(program) = super::descent::State::at(request.state).program() else {
@@ -707,20 +490,10 @@ unsafe fn run_seeded(request: &Request<'_>) -> Result<Extracted, ExtractError> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Arm, ExtractError, Generated, Operation, RANGE_END, RANGE_START, Request, Source, run,
-        wait_for_completion, writer_audio,
+        Arm, ExtractError, Generated, Operation, Request, Source, run, wait_for_completion,
+        writer_audio,
     };
-    use std::sync::{Arc, Mutex, atomic::AtomicBool, mpsc};
-
-    #[test]
-    fn rendered_audio_matches_the_native_sample_channels() {
-        assert_eq!(
-            &*writer_audio(&[0.25, -0.5], 1, 2),
-            &[0.25, 0.25, -0.5, -0.5]
-        );
-        assert_eq!(&*writer_audio(&[1.0, 0.0, -0.5, 0.5], 2, 1), &[0.5, 0.0]);
-        assert_eq!(&*writer_audio(&[0.25, -0.5], 2, 2), &[0.25, -0.5]);
-    }
+    use std::sync::{Arc, mpsc};
 
     #[test]
     fn generated_audio_rejects_invalid_geometry_before_touching_the_firmware() {
@@ -738,45 +511,6 @@ mod tests {
             unsafe { run(Source::Generated(request)) },
             Err(ExtractError::Invalid)
         );
-    }
-
-    #[test]
-    fn borrowed_source_stays_live_until_queued_command_finishes() {
-        let operation = Arc::new(Operation {
-            arm: Arm::default(),
-            source: 0,
-            commands: Mutex::new(vec![1]),
-            executing: AtomicBool::new(false),
-            finished: AtomicBool::new(false),
-            wrote: AtomicBool::new(false),
-            done: Mutex::new(()),
-            settled: std::sync::Condvar::new(),
-        });
-        let (started_tx, started_rx) = mpsc::channel();
-        let (returned_tx, returned_rx) = mpsc::channel();
-        let worker_op = Arc::clone(&operation);
-        let worker = std::thread::spawn(move || {
-            started_tx.send(()).unwrap();
-            wait_for_completion(&worker_op);
-            returned_tx.send(()).unwrap();
-        });
-        started_rx.recv().unwrap();
-        assert!(
-            returned_rx
-                .recv_timeout(std::time::Duration::from_millis(25))
-                .is_err()
-        );
-        operation.complete();
-        returned_rx
-            .recv_timeout(std::time::Duration::from_secs(1))
-            .unwrap();
-        worker.join().unwrap();
-    }
-
-    #[test]
-    fn the_range_slots_are_the_apps() {
-        assert_eq!(RANGE_START, 0x78);
-        assert_eq!(RANGE_END, 0xd0);
     }
 
     fn request(start: u32, end: u32, channels: u32, buffer: Option<&[f32]>) -> Request<'_> {
@@ -834,5 +568,40 @@ mod tests {
         // SAFETY: invalid geometry is rejected before any native access.
         let error = unsafe { run(Source::Selection(request)) }.unwrap_err();
         assert_eq!(error, ExtractError::Invalid);
+    }
+
+    #[test]
+    fn rendered_audio_matches_the_native_sample_channels() {
+        assert_eq!(
+            &*writer_audio(&[0.25, -0.5], 1, 2),
+            &[0.25, 0.25, -0.5, -0.5]
+        );
+        assert_eq!(&*writer_audio(&[1.0, 0.0, -0.5, 0.5], 2, 1), &[0.5, 0.0]);
+        assert_eq!(&*writer_audio(&[0.25, -0.5], 2, 2), &[0.25, -0.5]);
+    }
+
+    #[test]
+    fn borrowed_source_stays_live_until_queued_command_finishes() {
+        let operation = Arc::new(Operation::new(Arm::default(), 0));
+        *operation.commands.lock().unwrap() = vec![1];
+        let (started_tx, started_rx) = mpsc::channel();
+        let (returned_tx, returned_rx) = mpsc::channel();
+        let worker_op = Arc::clone(&operation);
+        let worker = std::thread::spawn(move || {
+            started_tx.send(()).unwrap();
+            wait_for_completion(&worker_op);
+            returned_tx.send(()).unwrap();
+        });
+        started_rx.recv().unwrap();
+        assert!(
+            returned_rx
+                .recv_timeout(std::time::Duration::from_millis(25))
+                .is_err()
+        );
+        operation.complete();
+        returned_rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .unwrap();
+        worker.join().unwrap();
     }
 }

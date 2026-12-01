@@ -11,11 +11,12 @@ use crate::event::Flow;
 use crate::hook;
 use crate::runtime::with_mod;
 
+pub(crate) mod extract;
 pub(crate) mod input;
 pub(crate) mod paint;
 pub(crate) mod replay;
 use crate::midi::{self, NoteEvent};
-use crate::platform::{control, extract, sample, writer};
+use crate::platform::{control, extract as platform_extract, sample, writer};
 
 /// One site: its image offset and the handler to put there.
 struct Site {
@@ -51,8 +52,8 @@ pub(crate) struct Originals {
     pub(crate) buttons: Option<unsafe extern "C" fn(usize)>,
     pub(crate) repaint: Option<Repaint>,
     pub(crate) str_assign: Option<unsafe extern "C" fn(usize, *const u8)>,
-    pub(crate) extract_ctor: Option<extract::Constructor>,
-    pub(crate) extract_exec: Option<extract::Command>,
+    pub(crate) extract_ctor: Option<platform_extract::Constructor>,
+    pub(crate) extract_exec: Option<platform_extract::Command>,
     pub(crate) extract_free_pad: Option<unsafe extern "C" fn(usize) -> u64>,
     pub(crate) writer: Option<writer::Writer>,
     pub(crate) note: Option<unsafe extern "C" fn(usize, usize, usize, usize)>,

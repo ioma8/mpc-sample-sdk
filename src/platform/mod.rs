@@ -7,6 +7,7 @@
 //! them directly from its own feature code.
 
 pub mod clock;
+pub(crate) mod command;
 pub mod control;
 pub(crate) mod descent;
 pub mod effect;
