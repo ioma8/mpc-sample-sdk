@@ -1,6 +1,6 @@
 # Separation-of-Concerns review and proposal
 
-**Status:** implemented for the SDK; minimod M1 partial, M2/M4/M6/M7 done, M3 partial, M5 open. See the status table below.
+**Status:** implemented for the SDK; minimod M1/M2/M4/M6/M7 done, M3 partial, M5 open. See the status table below.
 **Review date:** 2026-12-01.
 **Scope:**
 - `mpc-sample-sdk` — `main` at `4dd6077` (code `4d486a4`), 13.1k lines of Rust.
@@ -35,7 +35,7 @@ This document records **where responsibilities are mixed, why that is a problem,
 | S8 event ownership | done | `event` types; `input::held`, `sites::replay` |
 | S9 loader split | done | `runtime`, `input/held`, `sites/replay` |
 | S10 public surface | partial | many internals are `pub(crate)`; the contract list is not yet a CI check |
-| M1 speech layers | partial | `speech/{capture,backend}` split; session/editor remain in `speech.rs` |
+| M1 speech layers | done | `speech/{capture,backend,editor}`; session is 263 lines |
 | M2 ui layers | done | `dispatch`, `view_restore`, `repaint`; `ui` is a 33-line facade |
 | M3 jobflow | partial | `jobflow/report` owns copy; orchestration, busy flags and the menu cycle remain |
 | M4 bass preset store | done | `bass_page`; menu keeps the rows |
@@ -45,7 +45,7 @@ This document records **where responsibilities are mixed, why that is a problem,
 
 Commits: `1f394f4`, `740ecc8`, `8aa09f6`, `98e2c17`, `cd7d49a`, `424bc8c`, `31ec728`,
 `f6ba889`, `08395ea`, `da47cd0`, `1daf638`, `10b3cce` (SDK); `7809793`, `a4c99ea`,
-`8263a6d`, `28246b5`, `0c1456c` (minimod). Also: the 1.4 trim connector stays at `+0x168`.
+`8263a6d`, `28246b5`, `0c1456c`, `53649b4` (minimod). Also: the 1.4 trim connector stays at `+0x168`.
 
 ---
 
