@@ -238,18 +238,24 @@ pub(super) unsafe extern "C" fn cc(event: usize, raw: u32, low: f32, range: f32)
 /// a tenth of a semitone.
 const FINE_TUNE_SLOT: u64 = 1;
 
+/// Resolve a pitch without taking the module mutex when a lock-independent
+/// hook is installed.
+fn converted_pitch(applied: i32) -> (i32, i32) {
+    if let Some(convert) = crate::runtime::PITCH.get() {
+        convert(applied)
+    } else {
+        with_mod(|module| (module.on_pitch(applied), module.on_pitch_fine(applied)))
+            .unwrap_or((applied, 0))
+    }
+}
+
 /// The 16 Levels pitch setter: let the mod shift the applied offset.
 ///
 /// # Safety
 ///
 /// The app calls this with its own arguments.
 pub(super) unsafe extern "C" fn pitch(app: usize, a: u64, b: u64, applied: i32) {
-    let (offset, cents) = if let Some(convert) = crate::runtime::PITCH.get() {
-        convert(applied)
-    } else {
-        with_mod(|module| (module.on_pitch(applied), module.on_pitch_fine(applied)))
-            .unwrap_or((applied, 0))
-    };
+    let (offset, cents) = converted_pitch(applied);
     // SAFETY: the original is the app's own setter.
     unsafe {
         if let Some(forward) = originals().pitch {
@@ -380,5 +386,31 @@ mod tests {
             },
         );
         assert_eq!(ORDER.load(Ordering::Acquire), 2);
+    }
+
+    use super::converted_pitch;
+    use crate::event::Mod;
+
+    #[derive(Default)]
+    struct Dummy;
+
+    impl Mod for Dummy {}
+
+    #[test]
+    fn the_pitch_hook_runs_while_the_module_mutex_is_held() {
+        let module: &'static mut dyn Mod = Box::leak(Box::new(Dummy));
+        let _ = crate::runtime::publish(module);
+        let _ = crate::runtime::PITCH.set(|applied| (applied + 1, 5));
+        let guard = crate::runtime::test_lock_module().expect("module lock");
+        assert!(
+            crate::runtime::with_mod(|_| ()).is_none(),
+            "the test must really hold the module mutex"
+        );
+        assert_eq!(
+            converted_pitch(7),
+            (8, 5),
+            "the lock-independent pitch hook must still convert the offset"
+        );
+        drop(guard);
     }
 }

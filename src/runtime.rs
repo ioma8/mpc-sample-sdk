@@ -68,6 +68,11 @@ pub(crate) fn publish(module: &'static mut dyn Mod) -> bool {
     MODULE.set(std::sync::Mutex::new(module)).is_ok()
 }
 
+#[cfg(test)]
+pub(crate) fn test_lock_module() -> Option<std::sync::MutexGuard<'static, &'static mut dyn Mod>> {
+    MODULE.get()?.lock().ok()
+}
+
 /// Run `f` with exclusive access to the installed mod from the UI side.
 ///
 /// UI callbacks never wait: if another UI callback owns the slot (a native

@@ -930,6 +930,21 @@ pub unsafe extern "C" fn snd_pcm_hw_params(pcm: usize, params: usize) -> i32 {
         return -libc::ENOSYS;
     };
     // SAFETY: forward the original ALSA objects unchanged.
+    unsafe { apply_hw_params(apply, pcm, params) }
+}
+
+/// Apply hardware parameters and invalidate the cached geometries only after
+/// ALSA accepted them.
+///
+/// # Safety
+///
+/// `apply` must be the real ALSA `snd_pcm_hw_params` entry point.
+unsafe fn apply_hw_params(
+    apply: unsafe extern "C" fn(usize, usize) -> i32,
+    pcm: usize,
+    params: usize,
+) -> i32 {
+    // SAFETY: the caller supplies live ALSA objects.
     let result = unsafe { apply(pcm, params) };
     if result >= 0 {
         mark_buffers_stale();
@@ -986,7 +1001,7 @@ mod tests {
     use std::sync::Mutex;
 
     use super::{
-        OutputInfo, Stream, TapGuard, buffers_stale, extra_latency, input_usable,
+        OutputInfo, Stream, TapGuard, apply_hw_params, buffers_stale, extra_latency, input_usable,
         mark_buffers_stale, needs_refresh, output_buffer, recordable, set_channels_with,
         set_extra_latency,
     };
@@ -1043,6 +1058,56 @@ mod tests {
     }
 
     #[test]
+    fn hw_params_invalidates_a_same_handle_format_change() {
+        static SEEN: Mutex<Option<(usize, usize)>> = Mutex::new(None);
+        unsafe extern "C" fn mock_hw_params(pcm: usize, params: usize) -> i32 {
+            *SEEN
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((pcm, params));
+            0
+        }
+        super::BUF_DIRTY.store(0, Ordering::Release);
+        // SAFETY: the mock has ALSA's declared `(pcm, params)` ABI.
+        let result = unsafe { apply_hw_params(mock_hw_params, 5, 6) };
+        assert_eq!(result, 0);
+        assert_eq!(
+            *SEEN
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            Some((5, 6))
+        );
+        assert!(
+            buffers_stale(),
+            "accepted hw_params must invalidate even when the handle is unchanged"
+        );
+        super::BUF_DIRTY.store(0, Ordering::Release);
+    }
+
+    #[test]
+    fn a_same_handle_format_change_invalidates_the_cached_geometry() {
+        // The tap caches format by PCM handle. Reconfiguring an existing
+        // S32 handle to S16 does not change the handle, so only the dirty bit
+        // can force a fresh read; otherwise the output tap copies four bytes
+        // from a two-byte-per-sample buffer.
+        fn ignore(_: &super::Geometry) {}
+        let stream = Stream::new(2, ignore);
+        stream.pcm.store(5, Ordering::Release);
+        stream.buffer.store(1024, Ordering::Release);
+        stream.s32.store(true, Ordering::Release);
+        super::BUF_DIRTY.store(0, Ordering::Release);
+        assert!(!stream.needs_refresh(5), "clean same-handle cache");
+
+        super::BUF_DIRTY.fetch_or(2, Ordering::Release);
+        assert!(
+            stream.needs_refresh(5),
+            "same handle must refresh after hw_params changes the format"
+        );
+        stream.s32.store(false, Ordering::Release);
+        super::BUF_DIRTY.fetch_and(!2, Ordering::Release);
+        assert!(!stream.needs_refresh(5), "cleared after the fresh read");
+    }
+
+    #[test]
     fn geometry_is_refreshed_for_a_new_stream_or_a_stale_tap() {
         // A first callback, a marked-stale ring, and a second PCM handle all
         // force a refresh; the same live handle with a clean bit does not.
@@ -1095,6 +1160,7 @@ mod tests {
         mark_buffers_stale();
         assert!(buffers_stale());
         let _ = output_buffer();
+        super::BUF_DIRTY.store(0, Ordering::Release);
     }
 
     #[test]
