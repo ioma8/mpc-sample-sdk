@@ -64,7 +64,7 @@ pub struct Edges {
 ///
 /// The selection must be current and live on its owning UI thread.
 #[must_use]
-pub(crate) unsafe fn apply(selection: &Selection, first: u32, last: u32) -> bool {
+pub unsafe fn apply(selection: &Selection, first: u32, last: u32) -> bool {
     #[cfg(feature = "fw-1-3")]
     {
         // SAFETY: the caller's contract.
